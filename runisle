@@ -3,14 +3,14 @@ set -euo pipefail
 
 usage() {
     echo 'Usage: runisle new HTTPS_URL [--name NAME] [--vscode] [--serial DEVICE]
-       runisle up --name NAME [--vscode] [--serial DEVICE]
-       runisle clean (--name NAME | --all)'
+       runisle open NAME [--vscode] [--serial DEVICE]
+       runisle delete (NAME | --all)'
 }
 die() { echo "runisle: $*" >&2; exit 1; }
 action=${1:-}
 case "$action" in
     -h|--help) usage; exit 0 ;;
-    new|up|clean) shift ;;
+    new|open|delete) shift ;;
     *) usage >&2; exit 2 ;;
 esac
 url= name= serial= vscode=0 all=0
@@ -19,14 +19,20 @@ if [[ $action == new ]]; then
     url=$1
     [[ ${url#https://} == */?* ]] || die 'Include a repository path in the Git URL.'
     shift
+elif [[ $action == delete && ${1:-} == --all ]]; then
+    all=1
+    shift
+else
+    [[ -n ${1:-} && $1 != -* ]] || die "Supply a workspace name after '$action'. See runisle --help."
+    name=$1
+    shift
 fi
 while (( $# )); do
     case "$1" in
-        --name) [[ -n ${2:-} && -z $name ]] || die 'Expected one workspace name.'; name=$2; shift ;;
-        --serial) [[ $action != clean && -n ${2:-} && -z $serial ]] || die 'Expected one serial device.'; serial=$2; shift ;;
-        --vscode) [[ $action != clean ]] || die 'Use --vscode with new or up.'; vscode=1 ;;
-        --all) [[ $action == clean ]] || die 'Use --all with clean.'; all=1 ;;
-        *) die 'Unknown option. See runisle --help.' ;;
+        --name) [[ $action == new && -n ${2:-} && -z $name ]] || die 'Use --name NAME once with new.'; name=$2; shift ;;
+        --serial) [[ $action != delete && -n ${2:-} && ${2:-} != -* && -z $serial ]] || die 'Use --serial DEVICE once with new or open.'; serial=$2; shift ;;
+        --vscode) [[ $action != delete ]] || die 'Use --vscode with new or open.'; vscode=1 ;;
+        *) die 'Unexpected argument. See runisle --help.' ;;
     esac
     shift
 done
@@ -39,9 +45,7 @@ if [[ $action == new && -z $name ]]; then
     name=${name%.git}
     name=$(printf '%s' "$name" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C sed -E 's/[^a-z0-9-]+/-/g; s/^-+//; s/-+$//')
 fi
-if (( all )); then
-    [[ -z $name ]] || die 'Choose either --all or --name.'
-else
+if (( ! all )); then
     [[ $name =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || die 'Supply a name using lowercase letters, digits, and internal hyphens.'
 fi
 [[ -t 0 && -t 1 ]] || die 'Run from an interactive terminal.'
@@ -76,7 +80,7 @@ volume="$prefix-$name"
 managed_volumes() {
     "${docker[@]}" volume ls -q --filter "label=$owner" --filter "label=$workspace_label"
 }
-if [[ $action == clean ]]; then
+if [[ $action == delete ]]; then
     volumes=$(managed_volumes)
     if (( ! all )); then
         [[ $'\n'$volumes$'\n' == *$'\n'"$volume"$'\n'* ]] || die "Workspace '$name' does not exist."
