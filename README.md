@@ -3,8 +3,19 @@
 Let agents run. Stay in control.
 
 Run Codex in a Colima container with a persistent Docker workspace volume.
-On macOS, install Docker CLI and Colima, then put this directory on
-your PATH. For VS Code integration, install the `code` shell command and the
+On macOS, install Docker CLI and Colima, then install Runisle for your user:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/wasteofbytes/runisle/main/install.sh | /bin/bash
+```
+
+Open a new terminal for the updated Bash or zsh PATH, or run
+`~/.local/bin/runisle --help` in the current terminal. Each `new` and `up`
+checks GitHub for the latest commit on `main` and downloads it if needed.
+If the check or download fails, the command stops before starting the workspace.
+`clean` and `--help` use the installed version and work offline.
+
+For VS Code integration, install the `code` shell command and the
 Dev Containers extension. Configure VS Code to use the Colima Docker context.
 
 ```sh

@@ -1,0 +1,45 @@
+#!/bin/bash
+set -euo pipefail
+
+store="$HOME/.local/share/runisle"
+versions="$store/versions"
+die() { echo "runisle: $*" >&2; exit 1; }
+
+update() {
+    local api=https://api.github.com/repos/wasteofbytes/runisle
+    sha=$(curl -fsSL -H 'Accept: application/vnd.github.sha' "$api/commits/main") ||
+        die 'Could not check main on GitHub. Check your connection and retry.'
+    [[ $sha =~ ^[0-9a-f]{40}$ ]] || die 'GitHub returned an invalid commit for main. Retry the command.'
+
+    mkdir -p "$versions"
+    stage=$(mktemp -d "$store/.update.XXXXXXXX")
+    trap 'rm -rf -- "$stage"' EXIT
+    if [[ ! -d $versions/$sha ]]; then
+        local prefix="runisle-$sha" file
+        curl -fsSL "https://codeload.github.com/wasteofbytes/runisle/tar.gz/$sha" -o "$stage/package.tar.gz" ||
+            die 'Could not download the update from GitHub. Retry the command.'
+        tar -xzf "$stage/package.tar.gz" -C "$stage" ||
+            die 'Could not unpack the update. Retry the command.'
+        for file in runisle Dockerfile workspace-clone.mjs serial-gateway/rfc2217.py; do
+            [[ -s $stage/$prefix/$file ]] || die "Update is missing $file. Check the package on main."
+        done
+        [[ -x $stage/$prefix/runisle ]] || die 'The downloaded runisle command is not executable.'
+        mv "$stage/$prefix" "$stage/$sha"
+        # Another launcher may publish this same complete directory first.
+        mv "$stage/$sha" "$versions/" 2>/dev/null || [[ -d $versions/$sha ]] ||
+            die 'Could not save the update. Check available disk space and permissions.'
+    fi
+    printf '%s\n' "$sha" > "$stage/current"
+    mv -f "$stage/current" "$store/current"
+    rm -rf -- "$stage"
+    trap - EXIT
+}
+
+case ${1:-} in
+    --install-package) update; exit 0 ;;
+    new|up) update ;;
+    *)
+        IFS= read -r sha < "$store/current" || die 'Run the installer to restore the local package.'
+        ;;
+esac
+exec "$versions/$sha/runisle" "$@"
