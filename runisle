@@ -49,11 +49,12 @@ if (( ! all )); then
     [[ $name =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || die 'Supply a name using lowercase letters, digits, and internal hyphens.'
 fi
 [[ -t 0 && -t 1 ]] || die 'Run from an interactive terminal.'
+root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 command -v docker >/dev/null || die 'Install the Docker CLI.'
 if [[ -n $serial ]]; then
     command -v python3 >/dev/null || die 'Install Python 3 to use --serial.'
+    serial_python=$(python3 "$root/serial-gateway/python_env.py")
 fi
-root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 docker=(docker --context colima)
 if ! "${docker[@]}" info >/dev/null 2>&1; then
     colima start --profile default --runtime docker --activate=false
@@ -133,7 +134,7 @@ printf 'Workspace: %s\n' "$name"
 session_env=()
 if [[ -n $serial ]]; then
     gateway_state=$(mktemp)
-    python3 "$root/serial-gateway/rfc2217.py" "$serial" "$gateway_state" &
+    "$serial_python" "$root/serial-gateway/rfc2217.py" "$serial" "$gateway_state" &
     gateway_pid=$!
     for ((attempt=0; attempt<100; attempt++)); do
         [[ ! -s $gateway_state ]] || break

@@ -64,7 +64,7 @@ VS Code attaches to `/workspace/repo`. Edits in the editor and terminal affect t
 
 ### Connect an ESP32 over USB-to-UART
 
-Install Python 3 and Espressif’s esptool with its RFC 2217 server module in the host Python environment. On your Mac, use `ls /dev/cu.*` to find the adapter, then pass its device path when you create or open a workspace:
+Install Python 3.10 or later on your Mac. The first time you use `--serial`, Runisle reuses compatible host packages if available. Otherwise it downloads pySerial and esptool into a private Python environment under `~/.local/share/runisle` and reuses it on later runs. On your Mac, use `ls /dev/cu.*` to find the adapter, then pass its device path when you create or open a workspace:
 
 ```sh
 runisle open experiment --serial /dev/cu.usbserial-0001
