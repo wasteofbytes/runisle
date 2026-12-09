@@ -70,7 +70,7 @@ Install Python 3.10 or later on your Mac. The first time you use `--serial`, Run
 runisle open experiment --serial /dev/cu.usbserial-0001
 ```
 
-Inside the workspace, install your project’s esptool and serial monitor. Check the connection with `esptool --port "$RUNISLE_SERIAL_URL" flash-id`. Use that URL to flash or monitor, one client at a time. This gateway supports USB-to-UART adapters only.
+The workspace image includes esptool and pySerial. Check the connection with `esptool --port "$RUNISLE_SERIAL_URL" flash-id`. Use that URL to flash or run `python -m serial.tools.miniterm "$RUNISLE_SERIAL_URL" 115200` to monitor. Open one client at a time. This gateway supports USB-to-UART adapters only.
 
 ## Manage workspaces
 
