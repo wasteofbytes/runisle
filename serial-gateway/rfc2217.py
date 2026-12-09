@@ -8,14 +8,28 @@ import serial
 from esp_rfc2217_server.redirector import Redirector
 
 
+class USBRedirector(Redirector):
+    def reader(self):
+        try:
+            super().reader()
+        finally:
+            # Release the writer blocked in recv() when the adapter disappears.
+            self.socket.shutdown(socket.SHUT_RD)
+
+
+def serial_port(device):
+    port = serial.Serial(baudrate=115200, timeout=1, exclusive=True)
+    port.dtr = port.rts = False
+    port.port = device
+    return port
+
+
 def serve(device, ready_file):
     parent = os.getppid()
-    with serial.Serial(
-        device, baudrate=115200, timeout=1, exclusive=True
-    ) as port, socket.socket() as listener:
-        port.dtr = False
-        port.rts = False
-        settings = port.get_settings()
+    # Keep startup validation, then acquire a fresh device handle for each client.
+    with serial_port(device):
+        pass
+    with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen(1)
         listener.settimeout(1)
@@ -30,16 +44,16 @@ def serve(device, ready_file):
                 continue
             with client:
                 client.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-                redirector = Redirector(port, client, False, False)
                 try:
-                    redirector.shortcircuit()
-                except OSError:
-                    pass
-                finally:
-                    redirector.stop()
-                    port.dtr = False
-                    port.rts = False
-                    port.apply_settings(settings)
+                    with serial_port(device) as port:
+                        redirector = USBRedirector(port, client, False, False)
+                        try:
+                            redirector.shortcircuit()
+                        finally:
+                            redirector.stop()
+                            port.dtr = port.rts = False
+                except OSError as error:
+                    print(f"runisle serial connection: {error}", file=sys.stderr)
 
 
 if __name__ == "__main__":
