@@ -1,10 +1,15 @@
 FROM node:22-bookworm-slim
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends bash ca-certificates git openssh-client ripgrep \
+    && apt-get install -y --no-install-recommends bash ca-certificates git openssh-client python3-venv ripgrep \
     && rm -rf /var/lib/apt/lists/* \
+    && python3 -m venv /opt/runisle-serial \
+    && /opt/runisle-serial/bin/pip install --no-cache-dir esptool==5.7.0 pyserial==3.5 \
+    && /opt/runisle-serial/bin/python -c 'from serial import rfc2217; from serial.tools import miniterm' \
     && npm install --global @openai/codex@0.174.0 \
     && codex --version
+
+ENV PATH=/opt/runisle-serial/bin:$PATH
 
 ARG HOST_UID
 ARG HOST_GID
