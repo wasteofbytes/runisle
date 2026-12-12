@@ -71,7 +71,7 @@ image="local/runisle:$uid-$gid"
 
 build_image() {
     "${docker[@]}" build "$@" --tag "$image" --build-arg "HOST_UID=$uid" \
-        --build-arg "HOST_GID=$gid" - < "$root/Dockerfile"
+        --build-arg "HOST_GID=$gid" --file "$root/Dockerfile" "$root/serial-gateway"
 }
 if [[ $action == rebuild ]]; then
     build_image --pull --no-cache
@@ -127,9 +127,24 @@ if [[ $action == new ]]; then
     "${docker[@]}" volume create --label "$owner" --label "$workspace_label=$volume" "$volume" >/dev/null
     rollback=$volume
 fi
+serial_env=()
+if [[ -n $serial ]]; then
+    gateway_state=$(mktemp)
+    "$serial_python" "$root/serial-gateway/rfc2217.py" "$serial" "$gateway_state" &
+    gateway_pid=$!
+    for ((attempt=0; attempt<100; attempt++)); do
+        [[ ! -s $gateway_state ]] || break
+        kill -0 "$gateway_pid" 2>/dev/null || die 'Could not start the serial gateway.'
+        sleep 0.1
+    done
+    [[ -s $gateway_state ]] || die 'Serial gateway startup timed out.'
+    port=$(cat "$gateway_state")
+    serial_url="rfc2217://host.docker.internal:$port?ign_set_control"
+    serial_env=(-e "RUNISLE_SERIAL_URL=$serial_url" -e "ESPTOOL_PORT=$serial_url" -e "PLATFORMIO_UPLOAD_PORT=$serial_url")
+fi
 container_id=$("${docker[@]}" run -d --rm --init --name "$volume" \
     --label "$owner" --label "$workspace_label=$volume" --cap-drop ALL \
-    --security-opt no-new-privileges \
+    ${serial_env[@]+"${serial_env[@]}"} --security-opt no-new-privileges \
     --mount "type=volume,source=$volume,target=/workspace" \
     --mount "type=volume,source=codex-sandbox-$uid-$gid,target=/home/node/.codex" \
     "$image" sleep infinity)
@@ -142,25 +157,13 @@ else
 fi
 printf 'Workspace: %s\n' "$name"
 
-session_env=()
 if [[ -n $serial ]]; then
-    gateway_state=$(mktemp)
-    "$serial_python" "$root/serial-gateway/rfc2217.py" "$serial" "$gateway_state" &
-    gateway_pid=$!
-    for ((attempt=0; attempt<100; attempt++)); do
-        [[ ! -s $gateway_state ]] || break
-        kill -0 "$gateway_pid" 2>/dev/null || die 'Could not start the serial gateway.'
-        sleep 0.1
-    done
-    [[ -s $gateway_state ]] || die 'Serial gateway startup timed out.'
-    port=$(cat "$gateway_state")
     "${docker[@]}" exec "$container_id" node -e '
       const socket = require("net").connect(Number(process.argv[1]), "host.docker.internal");
       socket.setTimeout(3000, () => process.exit(1));
       socket.once("error", () => process.exit(1));
       socket.once("connect", () => socket.destroy());
     ' "$port" || die 'The container could not reach the host serial gateway.'
-    session_env=(-e "RUNISLE_SERIAL_URL=rfc2217://host.docker.internal:$port?ign_set_control")
 fi
 if (( vscode )); then
     hex=$(printf '%s' "$container_id" | od -An -tx1 | tr -d ' \n')
@@ -168,5 +171,5 @@ if (( vscode )); then
         printf 'In VS Code, attach to %s in the Colima context and open /workspace/repo.\n' "$volume" >&2
     fi
 fi
-"${docker[@]}" exec -it ${session_env[@]+"${session_env[@]}"} -w /workspace/repo "$container_id" \
+"${docker[@]}" exec -it -w /workspace/repo "$container_id" \
     bash -ec 'if ! codex login status; then codex login --device-auth; fi; exec codex --sandbox danger-full-access --ask-for-approval on-request'
