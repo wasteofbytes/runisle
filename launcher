@@ -37,7 +37,7 @@ update() {
 
 case ${1:-} in
     --install-package) update; exit 0 ;;
-    new|open) update ;;
+    new|open|rebuild) update ;;
     *)
         IFS= read -r sha < "$store/current" || die 'Run the installer to restore the local package.'
         ;;

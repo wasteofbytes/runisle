@@ -6,7 +6,7 @@ RUN apt-get update \
     && python3 -m venv /opt/runisle-serial \
     && /opt/runisle-serial/bin/pip install --no-cache-dir esptool==5.7.0 pyserial==3.5 \
     && /opt/runisle-serial/bin/python -c 'from serial import rfc2217; from serial.tools import miniterm' \
-    && npm install --global @openai/codex@0.174.0 \
+    && npm install --global @openai/codex@latest \
     && codex --version
 
 ENV PATH=/opt/runisle-serial/bin:$PATH
