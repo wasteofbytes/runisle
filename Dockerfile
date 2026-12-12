@@ -9,6 +9,7 @@ RUN apt-get update \
     && npm install --global @openai/codex@latest \
     && codex --version
 
+COPY runisle-serial /usr/local/bin/runisle-serial
 ENV PATH=/opt/runisle-serial/bin:$PATH
 
 ARG HOST_UID

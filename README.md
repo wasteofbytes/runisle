@@ -70,7 +70,11 @@ Install Python 3.10 or later on your Mac. The first time you use `--serial`, Run
 runisle open experiment --serial /dev/cu.usbserial-0001
 ```
 
-The workspace image includes esptool and pySerial. Check the connection with `esptool --port "$RUNISLE_SERIAL_URL" flash-id`. Use that URL to flash or run `python -m serial.tools.miniterm "$RUNISLE_SERIAL_URL" 115200` to monitor. Open one client at a time. After unplugging the adapter, reconnect it at the same device path and rerun your serial command in the existing workspace. This gateway supports USB-to-UART adapters only.
+Inside the workspace, run `runisle-serial status` to see the configured gateway without opening the adapter. Run `runisle-serial monitor` for the serial console at 115200 baud. Use `--baud RATE` to match another console speed and Ctrl+] to exit.
+
+Codex and attached VS Code terminals inherit the port. Run `esptool flash-id` to identify the chip, or use your project's `pio run -t upload` to upload firmware. For a PlatformIO monitor, pass the endpoint explicitly with `pio device monitor --port "$RUNISLE_SERIAL_URL" --baud 115200`. PlatformIO’s device list enumerates local ports. Use `runisle-serial status` for the forwarded adapter.
+
+Open one client at a time. If esptool reports a framing error at a higher speed, retry a read at 115200 baud, for example `esptool --baud 115200 flash-id`. After unplugging the adapter, reconnect it at the same device path and rerun your command. The gateway supports USB-to-UART adapters.
 
 ## Manage workspaces
 

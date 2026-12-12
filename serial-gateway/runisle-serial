@@ -1,0 +1,29 @@
+#!/opt/runisle-serial/bin/python
+"""Inspect or monitor the configured Runisle serial gateway."""
+
+import argparse
+import os
+import sys
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("status", help="show the configured gateway without opening it")
+    monitor = commands.add_parser("monitor", help="open the gateway with pySerial miniterm")
+    monitor.add_argument("--baud", type=int, default=115200, help="console baud rate (default 115200)")
+    args = parser.parse_args()
+    endpoint = os.environ.get("RUNISLE_SERIAL_URL")
+    if not endpoint:
+        print("No gateway configured. Reopen the workspace with runisle open NAME --serial DEVICE.", file=sys.stderr)
+        return 1
+    if args.command == "status":
+        print(f"Configured serial gateway: {endpoint}\nMonitor: runisle-serial monitor")
+        return 0
+    if args.baud <= 0:
+        monitor.error("--baud must be positive")
+    os.execl(sys.executable, sys.executable, "-m", "serial.tools.miniterm", endpoint, str(args.baud))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
