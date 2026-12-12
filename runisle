@@ -4,17 +4,20 @@ set -euo pipefail
 usage() {
     echo 'Usage: runisle new HTTPS_URL [--name NAME] [--vscode] [--serial DEVICE]
        runisle open NAME [--vscode] [--serial DEVICE]
+       runisle rebuild
        runisle delete (NAME | --all)'
 }
 die() { echo "runisle: $*" >&2; exit 1; }
 action=${1:-}
 case "$action" in
     -h|--help) usage; exit 0 ;;
-    new|open|delete) shift ;;
+    new|open|delete|rebuild) shift ;;
     *) usage >&2; exit 2 ;;
 esac
 url= name= serial= vscode=0 all=0
-if [[ $action == new ]]; then
+if [[ $action == rebuild ]]; then
+    (( $# == 0 )) || die 'Usage: runisle rebuild'
+elif [[ $action == new ]]; then
     [[ ${1:-} == https://* ]] || die 'Supply an HTTPS Git URL.'
     url=$1
     [[ ${url#https://} == */?* ]] || die 'Include a repository path in the Git URL.'
@@ -45,10 +48,10 @@ if [[ $action == new && -z $name ]]; then
     name=${name%.git}
     name=$(printf '%s' "$name" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C sed -E 's/[^a-z0-9-]+/-/g; s/^-+//; s/-+$//')
 fi
-if (( ! all )); then
+if [[ $action != rebuild ]] && (( ! all )); then
     [[ $name =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || die 'Supply a name using lowercase letters, digits, and internal hyphens.'
 fi
-[[ -t 0 && -t 1 ]] || die 'Run from an interactive terminal.'
+[[ $action == rebuild || ( -t 0 && -t 1 ) ]] || die 'Run from an interactive terminal.'
 root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 command -v docker >/dev/null || die 'Install the Docker CLI.'
 if [[ -n $serial ]]; then
@@ -65,6 +68,15 @@ owner="io.runisle.owner=$uid"
 workspace_label=io.runisle.workspace
 prefix="runisle-$uid"
 image="local/runisle:$uid-$gid"
+
+build_image() {
+    "${docker[@]}" build "$@" --tag "$image" --build-arg "HOST_UID=$uid" \
+        --build-arg "HOST_GID=$gid" - < "$root/Dockerfile"
+}
+if [[ $action == rebuild ]]; then
+    build_image --pull --no-cache
+    exec "${docker[@]}" run --rm "$image" codex --version
+fi
 
 container_id= gateway_pid= gateway_state= rollback=
 finish() {
@@ -110,8 +122,7 @@ else
     [[ $'\n'$volumes$'\n' == *$'\n'"$volume"$'\n'* ]] || die "Workspace '$name' does not exist."
 fi
 
-"${docker[@]}" build --tag "$image" --build-arg "HOST_UID=$uid" \
-    --build-arg "HOST_GID=$gid" - < "$root/Dockerfile"
+build_image
 if [[ $action == new ]]; then
     "${docker[@]}" volume create --label "$owner" --label "$workspace_label=$volume" "$volume" >/dev/null
     rollback=$volume

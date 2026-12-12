@@ -78,11 +78,16 @@ The workspace image includes esptool and pySerial. Check the connection with `es
 | --- | --- |
 | `runisle new HTTPS_URL [--name NAME]` | Clone a repo into a new workspace and open Codex. |
 | `runisle open NAME` | Open Codex in an existing workspace. |
+| `runisle rebuild` | Pull the base image, rebuild without Docker’s layer cache, and print the installed Codex version. |
 | `runisle delete NAME` | Confirm and permanently remove a workspace, including its local changes and unpushed commits. |
 | `runisle delete --all` | List all your Runisle workspaces in Colima and ask for confirmation before deleting them. |
 | `runisle --help` | Show command syntax and options. |
 
-Both `new` and `open` accept `--vscode` and `--serial DEVICE`. The installed launcher checks GitHub for the latest commit on Runisle’s `main` branch before each launch. It downloads the package when needed. An update failure stops the launch before Runisle touches the workspace. Help and deletion use the installed package offline.
+Both `new` and `open` accept `--vscode` and `--serial DEVICE`. The installed launcher checks GitHub for the latest commit on Runisle’s `main` branch before `new`, `open`, and `rebuild`. It downloads the package when needed. An update failure stops the launch before Runisle touches the workspace. Help and deletion use the installed package offline.
+
+When Codex prompts for an upgrade, run `runisle rebuild` from your Mac terminal to install the latest stable Codex in the shared image. Exit and reopen any running workspace with `runisle open NAME` to use the new version with your existing files and sign-in. To build from local Runisle changes, run `./runisle rebuild` from that checkout and reopen with `./runisle open NAME`.
+
+If your installation predates `rebuild`, rerun the installer above once to update the launcher. Opening an existing workspace with the old launcher also downloads the package containing the new command, but that launcher only checks for updates on `new` and `open`.
 
 Deletion lists the affected workspaces. Press Enter to cancel or type `y` to confirm. Confirming also closes any running container for those workspaces. Their Git remotes and your shared Codex sign-in survive deletion.
 
