@@ -1,0 +1,124 @@
+"""Exercise the actual interactive launcher with a temporary Docker command recorder."""
+
+import os
+from pathlib import Path
+import pty
+import select
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+DOCKER = r'''#!/bin/bash
+set -eu
+[[ $1 == --context && $2 == colima ]]
+shift 2
+echo "$*" >> "$STATE/log"
+case "$1 ${2:-}" in
+    "volume inspect")
+        if [[ $3 == --format ]]; then
+            cat "$STATE/${!#}"
+        elif [[ -f $STATE/collision ]]; then
+            rm "$STATE/collision"
+        else
+            test -f "$STATE/$3"
+        fi ;;
+    "volume create")
+        if [[ ${RACE:-} ]]; then echo other > "$STATE/${!#}"
+        else echo "${8#io.runisle.creation=}" > "$STATE/${!#}"; fi ;;
+    "volume ls") (cd "$STATE"; for f in runisle-*; do [[ ! -f $f ]] || echo "$f"; done) ;;
+    "volume rm") rm "$STATE/$3" ;;
+    "run -d") echo abc123 ;;
+    "exec -i") cat > "$STATE/url"; exit "${CLONE_STATUS:-0}" ;;
+    "build "*) cat >/dev/null ;;
+esac
+'''
+
+
+class Launcher(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.state = Path(temp.name)
+        for command, script in {
+            "docker": DOCKER,
+            "code": '#!/bin/bash\necho "$*" >> "$STATE/log"\n',
+            "python3": '''#!/bin/bash
+if [[ $1 == */python_env.py ]]; then echo "$STATE/python3"
+else echo 4567 > "$3"; exec sleep 15; fi
+''',
+        }.items():
+            path = self.state / command
+            path.write_text(script)
+            path.chmod(0o755)
+
+    def launch(self, *args, success=True, answer="", **env):
+        log = self.state / "log"
+        log.write_text("")
+        master, slave = pty.openpty()
+        try:
+            if answer:
+                os.write(master, (answer + "\n").encode())
+            result = subprocess.run(
+                [ROOT / "runisle", *args], stdin=slave, stdout=slave, stderr=subprocess.PIPE,
+                timeout=10, env=dict(os.environ, STATE=str(self.state),
+                                     PATH=f"{self.state}:{os.environ['PATH']}", **env),
+            )
+            self.assertEqual(result.returncode == 0, success, result.stderr)
+            return log.read_text(), os.read(master, 4096).decode() if select.select([master], [], [], 0)[0] else ""
+        finally:
+            os.close(master)
+            os.close(slave)
+
+    def test_blank_and_reopen(self):
+        (self.state / "collision").touch()
+        log, output = self.launch("new")
+        self.assertFalse((self.state / "collision").exists())
+        self.assertIn("mkdir /workspace/repo && touch /workspace/.ready", log)
+        self.assertIn("bash -i", log)
+        self.assertNotIn("codex", log)
+        self.assertNotIn("privileged", log)
+        name = output.split("Reopen: runisle open ")[1].strip()
+        self.assertRegex(name, r"^[a-z]+-[a-z]+-[0-9]+$")
+        log, _ = self.launch("open", name, "--codex", "--vscode", "--serial", "/dev/example")
+        self.assertIn("target=/home/node/.codex", log)
+        self.assertIn("codex login", log)
+        self.assertIn("attached-container+616263313233/workspace/repo", log)
+        self.assertIn("RUNISLE_SERIAL_URL=rfc2217://host.docker.internal:4567", log)
+        self.assertNotIn("mkdir", log)
+
+    def test_clone_and_switch_to_shell(self):
+        url = "https://example.org/org/My.Repo.git"
+        log, output = self.launch("new", url, "--codex")
+        self.assertEqual((self.state / "url").read_text().strip(), url)
+        self.assertIn("runisle open my-repo", output)
+        log, _ = self.launch("open", "my-repo", "--serial", "/dev/example")
+        self.assertIn("RUNISLE_SERIAL_URL=", log)
+        self.assertIn("bash -i", log)
+        self.assertNotIn("codex", log)
+        self.assertIn("test -f /workspace/.ready", log)
+
+    def test_delete_and_collisions(self):
+        self.launch("new", "--name", "playground")
+        self.launch("new", "--name", "playground", success=False)
+        self.launch("delete", "playground", answer="n")
+        self.launch("open", "playground")
+        self.launch("delete", "playground", answer="y")
+        self.launch("open", "playground", success=False)
+        log, _ = self.launch("new", "--name", "taken", RACE="yes", success=False)
+        self.assertNotIn("volume rm", log)
+        self.assertNotIn("run -d", log)
+
+    def test_rollback_and_invalid_args(self):
+        log, _ = self.launch("new", "https://example.org/org/repo", CLONE_STATUS="1", success=False)
+        self.assertIn("rm -f abc123", log)
+        self.assertIn("volume rm", log)
+        for args in ["new http://example.org/org/repo", "new --name Bad", "open",
+                     "new --serial", "delete foo --codex", "rebuild --codex"]:
+            log, _ = self.launch(*args.split(), success=False)
+            self.assertEqual(log, "")
+
+
+if __name__ == "__main__":
+    unittest.main()

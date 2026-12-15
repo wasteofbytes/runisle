@@ -1,104 +1,269 @@
 # Runisle
 
-**Work on your project with Codex in a local sandbox on your Mac.** Give Runisle a Git URL and it opens Codex in a container with its own checkout. You and Codex can edit files, install project dependencies, and run tests there. Close the session when you’re done. Your workspace keeps the changes, and your Mac’s checkout stays separate.
+**Keep your projects. Start each session with a fresh Linux system.**
 
-## Try it on a public repo
+Runisle gives you a local Linux workspace on your Mac. Install a tool with `sudo`, try a new framework or let Codex work on a separate checkout. When you exit, Runisle removes the container. Your project files stay ready for next time.
 
-**1. Install Runisle on your Mac.** You’ll need the Docker CLI and Colima, which runs Docker in a Linux VM on your Mac. If you use Homebrew, install both with `brew install docker colima`. [Docker CLI package](https://formulae.brew.sh/formula/docker) · [Colima setup](https://github.com/abiosoft/colima#installation)
+[Get started](#get-started) · [Workflows](#work-your-way) · [What persists](#what-stays-and-what-disappears) · [Commands](#command-reference) · [Troubleshooting](#troubleshooting)
+
+## See it in action
+
+Try a Linux package without installing it on macOS. Here's a session from start to finish.
+
+```console
+mac$ runisle new --name playground
+Workspace: playground
+Reopen: runisle open playground
+
+linux$ sudo apt update
+linux$ sudo apt install -y tree
+linux$ echo "Hello from Runisle" > hello.txt
+linux$ tree --noreport
+.
+└── hello.txt
+linux$ exit
+
+mac$ runisle open playground
+linux$ cat hello.txt
+Hello from Runisle
+linux$ command -v tree || echo "Fresh system"
+Fresh system
+```
+
+The file lives in your workspace. The package lived in the previous container. Start with an empty directory, or give Runisle an HTTPS Git URL to start with a clone.
+
+## What can you do with Runisle?
+
+| When you want to… | Try this |
+| --- | --- |
+| Experiment with a new tool | Install a compiler or CLI in Linux and discard the installation on exit. |
+| Keep side projects separate | Give each project its own files, dependencies and working directory. |
+| Explore a repository | Clone it directly into a workspace, run its tests and inspect the results. |
+| Compare two approaches | Open two named clones of the same repo in separate terminals. |
+| Prototype from scratch | Start with `runisle new`. You can initialise Git later. |
+| Work with an AI agent | Start in Bash, reopen with Codex, then review the changes in VS Code. |
+| Talk to hardware | Read a device log, interact with a serial console or program a compatible board. |
+
+## Get started
+
+You'll need **macOS**, the [Docker CLI](https://formulae.brew.sh/formula/docker) and [Colima](https://github.com/abiosoft/colima#installation). Colima runs Docker in a Linux VM on your Mac. With Homebrew, install both prerequisites using `brew install docker colima`.
+
+**1. Install Runisle** in your Mac terminal.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/wasteofbytes/runisle/main/install.sh | /bin/bash
 ```
 
-Open a new Bash or zsh terminal to pick up the installer’s PATH change. To use the current terminal immediately, invoke `~/.local/bin/runisle`.
+Open a new Bash or zsh terminal to pick up the PATH change. To use the current terminal immediately, run `~/.local/bin/runisle` in place of `runisle`.
 
-**2. Open your first sandbox.** Try Runisle’s own public repo. You can do the whole walkthrough without a Git token.
+**2. Start a workspace.** No repository or Codex account is required.
+
+```sh
+runisle new
+```
+
+Runisle starts Colima if needed, builds the image and opens Bash in `/workspace/repo`. The first build downloads the bundled tools and can take a few minutes. Runisle prints a generated name and the exact command to reopen your workspace.
+
+**3. Save a file and leave.** Run these commands inside Linux.
+
+```sh
+echo "Still here" > note.txt
+exit
+```
+
+Back on your Mac, use the printed `runisle open` command. Run `cat note.txt` inside the new session to see your file again.
+
+> **Upgrading from an earlier version?** Both `new` and `open` now start Bash by default. Use `runisle open NAME --codex` for the previous Codex workflow. Existing workspaces and saved sign-ins carry over. Both session types now have passwordless sudo inside the container.
+
+## How it works
+
+```text
+Mac
+├── Runisle CLI
+├── VS Code (optional) ───────────────┐
+├── Serial gateway (optional) ────────┤
+└── Colima Linux VM                  │
+    └── Docker                       │
+        └── Fresh container ◀────────┘
+            ├── Bash or Codex
+            ├── /workspace          → persistent volume for this project
+            └── /home/node/.codex   → shared volume only with --codex
+```
+
+Each workspace has a name. Each session gets a new container built from the same Debian-based image with Git, Node.js, Python, ripgrep, Codex and serial tools included. You can run different workspaces at the same time. Exit the current session before reopening the same workspace.
+
+## Work your way
+
+### Start with a Git repository
+
+Clone a public repo directly into its own volume. Run these commands on your Mac.
 
 ```sh
 runisle new https://github.com/wasteofbytes/runisle.git
 ```
 
-Runisle starts Colima if needed, builds the image with Codex installed, and clones the repo. Allow time for the first build. Follow the device sign-in prompt if this is your first session. When Codex opens, try this:
-
-> Add a line to the end of README.md that says “Hello from the sandbox.” Leave it uncommitted and show me the diff.
-
-**3. Pick up where you left off.** Exit Codex with `/exit`. Back in your Mac terminal, reopen the workspace by its name, taken from the repo URL:
+The workspace takes its name from the repository. To try another approach in parallel, create a second clone in a different terminal.
 
 ```sh
-runisle open runisle
+runisle new https://github.com/wasteofbytes/runisle.git --name experiment
 ```
 
-Ask Codex to run `git diff`. You should see your line again. This is a fresh Codex session with the same working tree and sign-in.
+Each clone has its own branches, changes and project dependencies. Reopening preserves your working tree without pulling from the remote. Use Git to fetch updates, review changes and push commits.
 
-## What lives in the sandbox?
+<details>
+<summary>Private repositories and pushing changes</summary>
 
-Codex runs as a non-root user with full access to its container environment and network access. Runisle mounts a workspace and a Codex home. Your Mac home directory, host checkout, and Docker socket are outside those mounts. Processes in the container can read the credentials you give the workspace and use the shared Codex home.
+Use an HTTPS URL in the form `https://USERNAME:TOKEN@HOST/OWNER/REPO.git`. URL-encode special characters. Prefer a repository-scoped token with only the permissions you need. A token entered literally may appear in shell history and command arguments may be visible to local processes.
 
-| What | Where | When you exit Codex |
-| --- | --- | --- |
-| Source, branches, uncommitted edits, and project-local dependencies | `/workspace/repo`, in a volume for this workspace | Available on the next open |
-| Codex sign-in and settings | `/home/node/.codex`, in a volume shared across your Runisle workspaces | Available in other sessions |
-| Container filesystem outside the mounted volumes | The current container | Removed with the container |
+Runisle removes credentials from the remote URL and stores them in plaintext in `/workspace/.git-credential` with file mode `0600`. Processes in the workspace can read them.
 
-## Work on your own project
+Before pushing, check `git status` and `git diff`. If needed, set `git config user.name` and `git config user.email` inside the repository. Commit the changes you want to keep and push your branch to a remote you can write to.
 
-**Create a workspace.** Use the HTTPS clone URL for your repo. Set a name when you want a second checkout of the same repo, for example to try a change in isolation:
+</details>
+
+### Keep project dependencies between sessions
+
+Install dependencies under `/workspace/repo`. For example, create a Python virtual environment inside the project.
 
 ```sh
-runisle new https://github.com/OWNER/REPO.git --name experiment
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install requests
 ```
 
-**Work with a private repo.** Supply a repository-scoped Git credential in the HTTPS URL. The URL format is `https://USERNAME:TOKEN@HOST/OWNER/REPO.git`. URL-encode special characters in the username or token. A literal token entered at the prompt can end up in shell history, and command arguments can be visible to local processes. Runisle strips credentials from the Git remote and stores them in the workspace volume for subsequent Git operations. Choose permissions appropriate to the task, including write access only if you intend to push.
+Next time, run `source .venv/bin/activate` again. Project-local `node_modules` works the same way. If a dependency needs extra system libraries, install those again in the fresh container.
 
-**Review and share a change.** Ask Codex to run `git status` and `git diff`, or inspect the changes yourself in VS Code. For a repo you can write to, create a branch, commit the files you reviewed, and push the branch to `origin`. If Git needs an author identity, set `git config user.name` and `git config user.email` with your values inside the repo. You can exit and reopen the workspace before committing or pushing.
+### Bring in Codex
 
-### Edit alongside Codex in VS Code
+Start Codex in a new, empty workspace with `runisle new --codex`. To work on the existing clone instead, run the following command on your Mac.
 
-Install the VS Code `code` shell command and the Dev Containers extension, and configure VS Code to use the `colima` Docker context. Then open the workspace with:
+```sh
+runisle open experiment --codex
+```
+
+Follow the device sign-in prompt on first use. Try asking Codex to run the test suite and explain any failures. Use `/exit` to leave, then `runisle open experiment` to inspect the same files in Bash.
+
+### Edit in VS Code
+
+Install the VS Code `code` shell command and the [Dev Containers extension](https://code.visualstudio.com/docs/devcontainers/attach-container). Configure VS Code to use the `colima` Docker context.
 
 ```sh
 runisle open experiment --vscode
 ```
 
-VS Code attaches to `/workspace/repo`. Edits in the editor and terminal affect the same files. Keep the Codex session open while you work. Exiting it disconnects the editor. You can also pass `--vscode` to `new`. [VS Code container attachment guide](https://code.visualstudio.com/docs/devcontainers/attach-container)
+VS Code attaches to the running container at `/workspace/repo`. Add `--codex` to work alongside the agent. Keep the Runisle session open while you edit. Exiting disconnects the editor.
 
-### Connect an ESP32 over USB-to-UART
+### Connect a serial device
 
-Install Python 3.10 or later on your Mac. The first time you use `--serial`, Runisle reuses compatible host packages if available. Otherwise it downloads pySerial and esptool into a private Python environment under `~/.local/share/runisle` and reuses it on later runs. On your Mac, use `ls /dev/cu.*` to find the adapter, then pass its device path when you create or open a workspace:
+The optional **RFC 2217 serial gateway** lets compatible tools in Linux exchange data with a USB-to-UART adapter attached to your Mac. Use it for device logs, interactive consoles and serial development.
+
+On your Mac, install Python 3.10 or later, find the adapter and substitute its path below.
 
 ```sh
-runisle open experiment --serial /dev/cu.usbserial-0001
+ls /dev/cu.*
+runisle new --name bench --serial /dev/cu.usbserial-0001
 ```
 
-The workspace image includes esptool and pySerial. Check the connection with `esptool --port "$RUNISLE_SERIAL_URL" flash-id`. Use that URL to flash or run `python -m serial.tools.miniterm "$RUNISLE_SERIAL_URL" 115200` to monitor. Open one client at a time. After unplugging the adapter, reconnect it at the same device path and rerun your serial command in the existing workspace. This gateway supports USB-to-UART adapters only.
+Inside the Runisle shell, open the bundled pySerial terminal. Match the baud rate to your device.
 
-## Manage workspaces
+```sh
+python -m serial.tools.miniterm "$RUNISLE_SERIAL_URL" 115200
+```
 
-| Command | What it does |
+Press **Ctrl+]** to close the terminal. Other RFC 2217 clients can use the session URL too. For example, with a compatible ESP32 connected, read its flash ID using the bundled esptool.
+
+```sh
+esptool --port "$RUNISLE_SERIAL_URL" flash-id
+```
+
+<details>
+<summary>Gateway setup and compatibility</summary>
+
+- The Mac helper reuses compatible pySerial and esptool packages or installs them in a private Python environment under `~/.local/share/runisle`.
+- The gateway listens on the Mac's loopback interface and serves one client at a time. It stops with the session. Reconnect an unplugged adapter at the same path and restart your serial client.
+- Runisle sets `RUNISLE_SERIAL_URL` in the launched Bash or Codex process and its children. Separate VS Code terminals do not inherit it automatically.
+- The gateway forwards a serial port. It does not expose arbitrary USB devices. Its Espressif redirector interprets DTR and RTS signals as reset sequences, so check compatibility with devices that rely on those lines or could reset on connection.
+
+</details>
+
+## What stays and what disappears?
+
+| Data | After you exit |
 | --- | --- |
-| `runisle new HTTPS_URL [--name NAME]` | Clone a repo into a new workspace and open Codex. |
-| `runisle open NAME` | Open Codex in an existing workspace. |
-| `runisle rebuild` | Pull the base image, rebuild without Docker’s layer cache, and print the installed Codex version. |
-| `runisle delete NAME` | Confirm and permanently remove a workspace, including its local changes and unpushed commits. |
-| `runisle delete --all` | List all your Runisle workspaces in Colima and ask for confirmation before deleting them. |
-| `runisle --help` | Show command syntax and options. |
+| Files under `/workspace`, including Git history, uncommitted edits and project-local dependencies | Stay in the named workspace |
+| Git credentials supplied when cloning | Stay in that workspace |
+| Codex home mounted by `--codex`, including settings and authentication | Shared across Codex-enabled sessions |
+| Packages installed with `apt`, global tools outside the volumes and other changes to the container filesystem | Discarded |
+| Running processes, editor attachment and serial connection | Stop or disconnect |
 
-Both `new` and `open` accept `--vscode` and `--serial DEVICE`. The installed launcher checks GitHub for the latest commit on Runisle’s `main` branch before `new`, `open`, and `rebuild`. It downloads the package when needed. An update failure stops the launch before Runisle touches the workspace. Help and deletion use the installed package offline.
+### Workspace boundaries
 
-When Codex prompts for an upgrade, run `runisle rebuild` from your Mac terminal to install the latest stable Codex in the shared image. Exit and reopen any running workspace with `runisle open NAME` to use the new version with your existing files and sign-in. To build from local Runisle changes, run `./runisle rebuild` from that checkout and reopen with `./runisle open NAME`.
+Runisle mounts the workspace volume and, with `--codex`, a shared writable Codex home. Your Mac home directory, local checkout and Docker socket are outside these mounts.
 
-If your installation predates `rebuild`, rerun the installer above once to update the launcher. Opening an existing workspace with the old launcher also downloads the package containing the new command, but that launcher only checks for updates on `new` and `open`.
+Sessions start as a non-root user with network access and **passwordless sudo inside the container**. Codex runs with `danger-full-access` and approvals set to `on-request`. Commands can modify mounted files, read available credentials and communicate over the network. Only run code you trust with those permissions.
 
-Deletion lists the affected workspaces. Press Enter to cancel or type `y` to confirm. Confirming also closes any running container for those workspaces. Their Git remotes and your shared Codex sign-in survive deletion.
+## Command reference
+
+Run these commands from an interactive Mac terminal.
+
+| Command | Action |
+| --- | --- |
+| `runisle new [HTTPS_URL] [--name NAME]` | Create an empty workspace or clone a repo. |
+| `runisle open NAME` | Start a fresh session with existing files. |
+| `runisle rebuild` | Rebuild the shared image without cache and show the installed Codex version. |
+| `runisle delete NAME` | Confirm deletion of one workspace. |
+| `runisle delete --all` | Review and confirm deletion of all your Runisle workspaces in Colima. |
+| `runisle --help` | Show syntax and options. |
+
+Combine these options on `new` or `open`. They apply to the current session only.
+
+| Option | Effect |
+| --- | --- |
+| `--codex` | Launch Codex instead of Bash and mount its shared home. |
+| `--vscode` | Attach VS Code to the workspace. |
+| `--serial DEVICE` | Connect one Mac serial port through the gateway. |
+
+Names accept lowercase letters, digits and internal hyphens. When cloning, put the URL before the options.
+
+**Deletion is permanent.** Press Enter to cancel or type `y` to confirm. Confirmation closes affected containers and removes their workspace volumes, including unpushed commits. Remote repositories and the shared Codex home survive.
 
 ## Troubleshooting
 
-| If you see | Try this |
-| --- | --- |
-| `runisle: command not found` | Open a new terminal or run `~/.local/bin/runisle --help`. For shells other than Bash or zsh, add `~/.local/bin` to PATH. |
-| A Docker or Colima startup error | Run `colima status`, then `docker --context colima info`. If the default profile is stopped, start it with `colima start --runtime docker`. |
-| An error checking or downloading an update | Check connectivity to GitHub and retry the same command. Your saved workspace is still available for the next launch. |
-| `clone failed` | Verify the HTTPS clone URL, network connectivity, and, for private repos, the token’s read access. |
-| A workspace name is taken or missing | Use `open NAME` for an existing workspace. For another checkout, use `new` with a distinct `--name`. Names accept lowercase letters, digits, and internal hyphens. |
+<details>
+<summary>Runisle is missing or Docker won't start</summary>
 
-Found a problem or have a workflow Runisle could support? [Open an issue](https://github.com/wasteofbytes/runisle/issues) · [MIT license](LICENSE)
+Open a new terminal or run `~/.local/bin/runisle --help`. For shells other than Bash or zsh, add `~/.local/bin` to PATH.
+
+Check `colima status` and `docker --context colima info`. If the default profile is stopped, run `colima start --runtime docker`.
+
+</details>
+
+<details>
+<summary>Updates, rebuilding and working from source</summary>
+
+The installed launcher checks GitHub's `main` branch before `new`, `open` and `rebuild`. A failed update stops the command before it touches the workspace. Check connectivity and retry. Help and deletion skip the update check.
+
+For a new Codex version, run `runisle rebuild` on your Mac, then exit and reopen existing sessions. If your launcher predates `rebuild`, rerun the installer once.
+
+To try local source changes, run `./runisle rebuild` from your checkout and use `./runisle new` or `./runisle open NAME` from there.
+
+</details>
+
+<details>
+<summary>Clone failed, workspace name taken or workspace missing</summary>
+
+Check the HTTPS URL, network connectivity and token permissions. If a name is taken, use `runisle open NAME` or create a separate copy with `--name`. To find a forgotten name, list your workspace volumes in the default Colima profile.
+
+```sh
+docker --context colima volume ls -q --filter "label=io.runisle.owner=$(id -u)" --filter label=io.runisle.workspace
+```
+
+Remove the `runisle-<uid>-` prefix from the volume name when reopening.
+
+</details>
+
+## Contributing
+
+Found a bug or have a workflow Runisle could support? [Open an issue](https://github.com/wasteofbytes/runisle/issues) with the command you tried, the result and what you expected. Remove credentials before sharing logs.
+
+[MIT license](LICENSE)
