@@ -4,7 +4,7 @@
 
 Runisle gives you a local Linux workspace on your Mac. Install a tool with `sudo`, try a new framework or let Codex work on a separate checkout. When you exit, Runisle removes the container. Your project files stay ready for next time.
 
-[Get started](#get-started) · [Workflows](#work-your-way) · [What persists](#what-stays-and-what-disappears) · [Commands](#command-reference) · [Troubleshooting](#troubleshooting)
+[Get started](#get-started) · [VS Code](#keep-working-in-vs-code) · [Workflows](#work-your-way) · [What persists](#what-stays-and-what-disappears) · [Commands](#command-reference) · [Troubleshooting](#troubleshooting)
 
 ## See it in action
 
@@ -41,6 +41,7 @@ The file lives in your workspace. The package lived in the previous container. S
 | Explore a repository | Clone it directly into a workspace, run its tests and inspect the results. |
 | Compare two approaches | Open two named clones of the same repo in separate terminals. |
 | Prototype from scratch | Start with `runisle new`. You can initialise Git later. |
+| Keep your usual editor | Open the sandbox in VS Code on your Mac, edit files and run tests in the integrated Linux terminal. |
 | Work with an AI agent | Start in Bash, reopen with Codex, then review the changes in VS Code. |
 | Talk to hardware | Read a device log, interact with a serial console or program a compatible board. |
 
@@ -74,6 +75,44 @@ exit
 Back on your Mac, use the printed `runisle open` command. Run `cat note.txt` inside the new session to see your file again.
 
 > **Upgrading from an earlier version?** Both `new` and `open` now start Bash by default. Use `runisle open NAME --codex` for the previous Codex workflow. Existing workspaces and saved sign-ins carry over. Both session types now have passwordless sudo inside the container.
+
+## Keep working in VS Code
+
+**Your editor stays on your Mac. Your development environment runs in Runisle.**
+
+Keep your familiar VS Code window, keyboard shortcuts and theme. Open files in Explorer, review diffs in Source Control and run tests in the integrated terminal. VS Code and Runisle work on the same files, so there's nothing to copy or sync.
+
+### Connect to your workspace
+
+1. On your Mac, install [VS Code](https://code.visualstudio.com/) and the [Dev Containers extension](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers). [Add the `code` command to your PATH](https://code.visualstudio.com/docs/setup/mac#_launch-vs-code-from-the-command-line) and configure VS Code to use the `colima` Docker context.
+2. If you're still in the quickstart shell, type `exit`. Back on your Mac, add `--vscode` to the reopen command Runisle printed. Replace `playground` below with your generated workspace name.
+
+   ```sh
+   runisle open playground --vscode
+   ```
+
+3. Keep that Mac terminal session running. Runisle opens a new VS Code window at `/workspace/repo`. Check the lower-left corner for the container connection. Exiting Runisle disconnects the editor.
+
+[![VS Code status bar showing a connection to Microsoft's Node.js sample container](https://code.visualstudio.com/assets/docs/devcontainers/tutorial/connected.png)](https://code.visualstudio.com/docs/devcontainers/tutorial)
+
+### Try an edit without leaving VS Code
+
+Open `note.txt` in Explorer, add a line and save. Choose **Terminal → New Terminal** in the attached window and run these commands.
+
+```sh
+pwd
+cat note.txt
+```
+
+You'll see `/workspace/repo` and your updated text. This terminal runs inside Linux, so you can use the tools installed in the sandbox directly from VS Code.
+
+[![VS Code integrated terminal showing Node.js and npm versions inside a sample container](https://code.visualstudio.com/assets/docs/devcontainers/tutorial/version-check-updated.png)](https://code.visualstudio.com/docs/devcontainers/tutorial)
+
+*Both screenshots come from [Microsoft's Dev Containers tutorial](https://code.visualstudio.com/docs/devcontainers/tutorial). They show its sample project. Your container name, path and tool versions will differ.*
+
+For IntelliSense and debugging, VS Code may prompt you to install language extensions in the container. If the window doesn't connect automatically, [attach to the running container](https://code.visualstudio.com/docs/devcontainers/attach-container) in the `colima` context and open `/workspace/repo`.
+
+To start a new workspace in VS Code, run `runisle new --vscode` on your Mac. To work alongside Codex, exit the current session and reopen with `runisle open playground --vscode --codex`, substituting your workspace name. Codex runs in the original terminal while you review its edits in VS Code.
 
 ## How it works
 
@@ -142,16 +181,6 @@ runisle open experiment --codex
 ```
 
 Follow the device sign-in prompt on first use. Try asking Codex to run the test suite and explain any failures. Use `/exit` to leave, then `runisle open experiment` to inspect the same files in Bash.
-
-### Edit in VS Code
-
-Install the VS Code `code` shell command and the [Dev Containers extension](https://code.visualstudio.com/docs/devcontainers/attach-container). Configure VS Code to use the `colima` Docker context.
-
-```sh
-runisle open experiment --vscode
-```
-
-VS Code attaches to the running container at `/workspace/repo`. Add `--codex` to work alongside the agent. Keep the Runisle session open while you edit. Exiting disconnects the editor.
 
 ### Connect a serial device
 
