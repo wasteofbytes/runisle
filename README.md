@@ -84,7 +84,10 @@ Keep your familiar VS Code window, keyboard shortcuts and theme. Open files in E
 
 ### Connect to your workspace
 
-1. On your Mac, install [VS Code](https://code.visualstudio.com/) and the [Dev Containers extension](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers). [Add the `code` command to your PATH](https://code.visualstudio.com/docs/setup/mac#_launch-vs-code-from-the-command-line) and configure VS Code to use the `colima` Docker context.
+1. On your Mac, install [VS Code](https://code.visualstudio.com/) and the [Dev Containers extension](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers). Configure VS Code to use the `colima` Docker context.
+
+   Runisle looks for `code` on your PATH first, then checks for `Visual Studio Code.app` in `/Applications` and `~/Applications`, in that order. If you installed VS Code elsewhere, [add `code` to your PATH](https://code.visualstudio.com/docs/setup/mac#_launch-vs-code-from-the-command-line).
+
 2. If you're still in the quickstart shell, type `exit`. Back on your Mac, add `--vscode` to the reopen command Runisle printed. Replace `playground` below with your generated workspace name.
 
    ```sh

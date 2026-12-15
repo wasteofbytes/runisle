@@ -196,11 +196,31 @@ if [[ -n $serial ]]; then
     ' "$port" || die 'The container could not reach the host serial gateway.'
     session_env=(-e "RUNISLE_SERIAL_URL=rfc2217://host.docker.internal:$port?ign_set_control")
 fi
-if (( vscode )); then
-    hex=$(printf '%s' "$container_id" | od -An -tx1 | tr -d ' \n')
-    if ! DOCKER_CONTEXT=colima code --new-window --folder-uri "vscode-remote://attached-container+$hex/workspace/repo"; then
-        printf 'In VS Code, attach to %s in the Colima context and open /workspace/repo.\n' "$volume" >&2
+find_vscode() {
+    local cli
+    for cli in "$(type -P code || true)" \
+        "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" \
+        "$HOME/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code"; do
+        if [[ -f $cli && -x $cli ]]; then
+            printf '%s\n' "$cli"
+            return 0
+        fi
+    done
+    return 1
+}
+
+open_vscode() {
+    local cli hex
+    if ! cli=$(find_vscode); then
+        echo 'Runisle could not find VS Code. Install it in /Applications or add the code command to PATH.' >&2
+        return 1
     fi
+    hex=$(printf '%s' "$container_id" | od -An -tx1 | tr -d ' \n')
+    DOCKER_CONTEXT=colima "$cli" --new-window --folder-uri "vscode-remote://attached-container+$hex/workspace/repo"
+}
+
+if (( vscode )) && ! open_vscode; then
+    printf 'In VS Code, attach to %s in the Colima context and open /workspace/repo.\n' "$volume" >&2
 fi
 session=(bash -i)
 if (( codex )); then
