@@ -2,10 +2,16 @@
 set -euo pipefail
 
 usage() {
-    echo 'Usage: runisle new HTTPS_URL [--name NAME] [--vscode] [--serial DEVICE]
-       runisle open NAME [--vscode] [--serial DEVICE]
+    echo 'Usage: runisle new [HTTPS_URL] [--name NAME] [--codex] [--vscode] [--serial DEVICE]
+       runisle open NAME [--codex] [--vscode] [--serial DEVICE]
        runisle rebuild
-       runisle delete (NAME | --all)'
+       runisle delete (NAME | --all)
+
+Without a URL, new creates an empty workspace. Omit --name to use the
+repository name or an automatically generated name for an empty workspace.
+Sessions start in Bash. Use --codex to launch Codex with its shared home.
+Both modes allow passwordless sudo. Only /workspace and the optional
+Codex home persist after exit.'
 }
 die() { echo "runisle: $*" >&2; exit 1; }
 action=${1:-}
@@ -14,14 +20,16 @@ case "$action" in
     new|open|delete|rebuild) shift ;;
     *) usage >&2; exit 2 ;;
 esac
-url= name= serial= vscode=0 all=0
+url= name= serial= vscode=0 codex=0 all=0
 if [[ $action == rebuild ]]; then
     (( $# == 0 )) || die 'Usage: runisle rebuild'
 elif [[ $action == new ]]; then
-    [[ ${1:-} == https://* ]] || die 'Supply an HTTPS Git URL.'
-    url=$1
-    [[ ${url#https://} == */?* ]] || die 'Include a repository path in the Git URL.'
-    shift
+    if (( $# )) && [[ $1 != -* ]]; then
+        [[ $1 == https://* ]] || die 'Supply an HTTPS Git URL.'
+        url=$1
+        [[ ${url#https://} == */?* ]] || die 'Include a repository path in the Git URL.'
+        shift
+    fi
 elif [[ $action == delete && ${1:-} == --all ]]; then
     all=1
     shift
@@ -34,12 +42,16 @@ while (( $# )); do
     case "$1" in
         --name) [[ $action == new && -n ${2:-} && -z $name ]] || die 'Use --name NAME once with new.'; name=$2; shift ;;
         --serial) [[ $action != delete && -n ${2:-} && ${2:-} != -* && -z $serial ]] || die 'Use --serial DEVICE once with new or open.'; serial=$2; shift ;;
+        --codex) [[ $action != delete ]] || die 'Use --codex with new or open.'; codex=1 ;;
         --vscode) [[ $action != delete ]] || die 'Use --vscode with new or open.'; vscode=1 ;;
         *) die 'Unexpected argument. See runisle --help.' ;;
     esac
     shift
 done
-if [[ $action == new && -z $name ]]; then
+generate=0
+if [[ $action == new && -z $name && -z $url ]]; then
+    generate=1
+elif [[ $action == new && -z $name ]]; then
     path=${url#https://}
     path=${path#*/}
     path=${path%%[?#]*}
@@ -48,7 +60,7 @@ if [[ $action == new && -z $name ]]; then
     name=${name%.git}
     name=$(printf '%s' "$name" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C sed -E 's/[^a-z0-9-]+/-/g; s/^-+//; s/-+$//')
 fi
-if [[ $action != rebuild ]] && (( ! all )); then
+if [[ $action != rebuild ]] && (( ! all && ! generate )); then
     [[ $name =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || die 'Supply a name using lowercase letters, digits, and internal hyphens.'
 fi
 [[ $action == rebuild || ( -t 0 && -t 1 ) ]] || die 'Run from an interactive terminal.'
@@ -89,6 +101,16 @@ trap finish EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+if (( generate )); then
+    adjectives=(calm bright wild misty sunny quiet green blue)
+    nouns=(isle cove reef bay dune cliff lagoon shore)
+    for ((attempt=0; attempt<20; attempt++)); do
+        name="${adjectives[RANDOM % ${#adjectives[@]}]}-${nouns[RANDOM % ${#nouns[@]}]}-$((RANDOM % 900 + 100))"
+        if ! "${docker[@]}" volume inspect "$prefix-$name" >/dev/null 2>&1; then
+            break
+        fi
+    done
+fi
 volume="$prefix-$name"
 managed_volumes() {
     "${docker[@]}" volume ls -q --filter "label=$owner" --filter "label=$workspace_label"
@@ -124,23 +146,35 @@ fi
 
 build_image
 if [[ $action == new ]]; then
-    "${docker[@]}" volume create --label "$owner" --label "$workspace_label=$volume" "$volume" >/dev/null
+    # Docker silently reuses a volume if another launch created it during the build.
+    creation="$$-$RANDOM-$RANDOM"
+    "${docker[@]}" volume create --label "$owner" --label "$workspace_label=$volume" \
+        --label "io.runisle.creation=$creation" "$volume" >/dev/null
+    actual=$("${docker[@]}" volume inspect --format '{{ index .Labels "io.runisle.creation" }}' "$volume")
+    [[ $actual == "$creation" ]] || die "Workspace '$name' is taken. Choose a different --name."
     rollback=$volume
 fi
+mounts=(--mount "type=volume,source=$volume,target=/workspace")
+if (( codex )); then
+    mounts+=(--mount "type=volume,source=codex-sandbox-$uid-$gid,target=/home/node/.codex")
+fi
 container_id=$("${docker[@]}" run -d --rm --init --name "$volume" \
-    --label "$owner" --label "$workspace_label=$volume" --cap-drop ALL \
-    --security-opt no-new-privileges \
-    --mount "type=volume,source=$volume,target=/workspace" \
-    --mount "type=volume,source=codex-sandbox-$uid-$gid,target=/home/node/.codex" \
+    --label "$owner" --label "$workspace_label=$volume" "${mounts[@]}" \
     "$image" sleep infinity)
 if [[ $action == new ]]; then
-    "${docker[@]}" exec -i "$container_id" node --input-type=module -e "$(cat "$root/workspace-clone.mjs")" <<< "$url"
-    unset url
+    if [[ -n $url ]]; then
+        "${docker[@]}" exec -i "$container_id" node --input-type=module -e "$(cat "$root/workspace-clone.mjs")" <<< "$url"
+        unset url
+    else
+        "${docker[@]}" exec "$container_id" bash -ec 'mkdir /workspace/repo && touch /workspace/.ready'
+    fi
     rollback=
 else
     "${docker[@]}" exec "$container_id" test -f /workspace/.ready || die 'Workspace initialization is incomplete.'
 fi
 printf 'Workspace: %s\n' "$name"
+
+printf 'Reopen: runisle open %s\n' "$name"
 
 session_env=()
 if [[ -n $serial ]]; then
@@ -168,5 +202,8 @@ if (( vscode )); then
         printf 'In VS Code, attach to %s in the Colima context and open /workspace/repo.\n' "$volume" >&2
     fi
 fi
-"${docker[@]}" exec -it ${session_env[@]+"${session_env[@]}"} -w /workspace/repo "$container_id" \
-    bash -ec 'if ! codex login status; then codex login --device-auth; fi; exec codex --sandbox danger-full-access --ask-for-approval on-request'
+session=(bash -i)
+if (( codex )); then
+    session=(bash -ec 'if ! codex login status; then codex login --device-auth; fi; exec codex --sandbox danger-full-access --ask-for-approval on-request')
+fi
+"${docker[@]}" exec -it ${session_env[@]+"${session_env[@]}"} -w /workspace/repo "$container_id" "${session[@]}"
