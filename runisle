@@ -187,14 +187,20 @@ if [[ -n $serial ]]; then
         sleep 0.1
     done
     [[ -s $gateway_state ]] || die 'Serial gateway startup timed out.'
-    port=$(cat "$gateway_state")
+    read -r port serial_mode < "$gateway_state"
     "${docker[@]}" exec "$container_id" node -e '
       const socket = require("net").connect(Number(process.argv[1]), "host.docker.internal");
       socket.setTimeout(3000, () => process.exit(1));
       socket.once("error", () => process.exit(1));
       socket.once("connect", () => socket.destroy());
     ' "$port" || die 'The container could not reach the host serial gateway.'
-    session_env=(-e "RUNISLE_SERIAL_URL=rfc2217://host.docker.internal:$port?ign_set_control")
+    serial_url="rfc2217://host.docker.internal:$port"
+    if [[ $serial_mode == native ]]; then
+        echo 'Espressif USB Serial/JTAG detected. Use esptool --before usb-reset.'
+    else
+        serial_url+='?ign_set_control'
+    fi
+    session_env=(-e "RUNISLE_SERIAL_URL=$serial_url")
 fi
 find_vscode() {
     local cli

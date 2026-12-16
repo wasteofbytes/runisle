@@ -49,7 +49,7 @@ class Launcher(unittest.TestCase):
             "code": '#!/bin/bash\necho "$0 $DOCKER_CONTEXT $*" >> "$STATE/log"\nexit "${CODE_STATUS:-0}"\n',
             "python3": '''#!/bin/bash
 if [[ $1 == */python_env.py ]]; then echo "$STATE/python3"
-else echo 4567 > "$3"; exec sleep 15; fi
+else echo 4567 "${SERIAL_MODE:-uart}" > "$3"; exec sleep 15; fi
 ''',
         }.items():
             path = self.state / command
@@ -89,8 +89,14 @@ else echo 4567 > "$3"; exec sleep 15; fi
         self.assertIn("target=/home/node/.codex", log)
         self.assertIn("codex login", log)
         self.assertIn("attached-container+616263313233/workspace/repo", log)
-        self.assertIn("RUNISLE_SERIAL_URL=rfc2217://host.docker.internal:4567", log)
+        self.assertIn("RUNISLE_SERIAL_URL=rfc2217://host.docker.internal:4567?ign_set_control", log)
         self.assertNotIn("mkdir", log)
+
+    def test_native_usb_waits_for_control_acknowledgements(self):
+        log, output = self.launch("new", "--serial", "/dev/example", SERIAL_MODE="native")
+        self.assertIn("RUNISLE_SERIAL_URL=rfc2217://host.docker.internal:4567 ", log)
+        self.assertNotIn("ign_set_control", log)
+        self.assertIn("--before usb-reset", output)
 
     def test_vscode_discovery(self):
         # Keep the host's code executable out of the search path.
