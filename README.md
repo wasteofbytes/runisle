@@ -187,7 +187,7 @@ Follow the device sign-in prompt on first use. Try asking Codex to run the test 
 
 ### Connect a serial device
 
-The optional **RFC 2217 serial gateway** lets compatible tools in Linux exchange data with a USB-to-UART adapter attached to your Mac. Use it for device logs, interactive consoles and serial development.
+The optional **RFC 2217 serial gateway** lets compatible tools in Linux exchange data with a USB-to-UART adapter or Espressif USB Serial/JTAG device attached to your Mac. Use it for device logs, interactive consoles and serial development.
 
 On your Mac, install Python 3.10 or later, find the adapter and substitute its path below.
 
@@ -202,11 +202,28 @@ Inside the Runisle shell, open the bundled pySerial terminal. Match the baud rat
 python -m serial.tools.miniterm "$RUNISLE_SERIAL_URL" 115200
 ```
 
-Press **Ctrl+]** to close the terminal. Other RFC 2217 clients can use the session URL too. For example, with a compatible ESP32 connected, read its flash ID using the bundled esptool.
+Press **Ctrl+]** to close the terminal. Other RFC 2217 clients can use the session URL too. For example, with an ESP32 connected through a USB-to-UART adapter, read its flash ID using the bundled esptool.
 
 ```sh
 esptool --port "$RUNISLE_SERIAL_URL" flash-id
 ```
+
+#### ESP32 native USB Serial/JTAG
+
+On the Mac, identify the interface by USB vendor and product ID. Both sockets on a development board can appear as `cu.usbmodem*`. With pySerial installed, run the following command and choose the entry marked `303A:1001`.
+
+```sh
+python3 -m serial.tools.list_ports -v '303A:1001'
+runisle open bench --serial /dev/cu.usbmodem2101
+```
+
+Substitute the path from your Mac. Runisle prints a USB Serial/JTAG notice when it detects the interface. In the workspace, tell esptool to use the USB reset sequence because the remote URL hides the device identity.
+
+```sh
+esptool --port "$RUNISLE_SERIAL_URL" --before usb-reset flash-id
+```
+
+This check resets the board and reads the flash ID without writing firmware. Close any monitor first.
 
 <details>
 <summary>Gateway setup and compatibility</summary>
@@ -214,7 +231,7 @@ esptool --port "$RUNISLE_SERIAL_URL" flash-id
 - The Mac helper reuses compatible pySerial and esptool packages or installs them in a private Python environment under `~/.local/share/runisle`.
 - The gateway listens on the Mac's loopback interface and serves one client at a time. It stops with the session. Reconnect an unplugged adapter at the same path and restart your serial client.
 - Runisle sets `RUNISLE_SERIAL_URL` in the launched Bash or Codex process and its children. Separate VS Code terminals do not inherit it automatically.
-- The gateway forwards a serial port. It does not expose arbitrary USB devices. Its Espressif redirector interprets DTR and RTS signals as reset sequences, so check compatibility with devices that rely on those lines or could reset on connection.
+- The gateway forwards a serial port. It does not expose arbitrary USB devices. For Espressif USB Serial/JTAG (`303A:1001`), the gateway forwards DTR and RTS changes and acknowledges them. Other ports retain Espressif’s USB-to-UART reset handling. Opening a connection can reset the board.
 
 </details>
 
