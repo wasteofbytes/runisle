@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 docker=(docker --context colima)
 image="local/runisle-smoke:$$"
 "${docker[@]}" build --tag "$image" --build-arg "HOST_UID=$(id -u)" \
-    --build-arg "HOST_GID=$(id -g)" - < Dockerfile
+    --build-arg "HOST_GID=$(id -g)" --file Dockerfile serial-gateway
 volume=$("${docker[@]}" volume create)
 cleanup() {
     "${docker[@]}" volume rm "$volume"
@@ -21,6 +21,8 @@ session() {
 
 session '
     test "$(id -u)" != 0
+    runisle-serial --help
+    runisle-serial status
     mkdir /workspace/repo
     touch /workspace/.ready
     cd /workspace/repo

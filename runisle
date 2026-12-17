@@ -2,8 +2,12 @@
 set -euo pipefail
 
 usage() {
-    echo 'Usage: runisle new [HTTPS_URL] [--name NAME] [--codex] [--vscode] [--serial DEVICE]
-       runisle open NAME [--codex] [--vscode] [--serial DEVICE]
+    echo 'Usage: runisle new [HTTPS_URL] [--name NAME] [--codex] [--vscode] [--serial [DEVICE]]
+       runisle open NAME [--codex] [--vscode] [--serial [DEVICE]]
+       runisle serial list
+       runisle serial attach NAME [DEVICE]
+       runisle serial status NAME
+       runisle serial detach NAME
        runisle rebuild
        runisle delete (NAME | --all)
 
@@ -14,13 +18,23 @@ Both modes allow passwordless sudo. Only /workspace and the optional
 Codex home persist after exit.'
 }
 die() { echo "runisle: $*" >&2; exit 1; }
+root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+serial_python() {
+    command -v python3 >/dev/null || die 'Install Python 3.10 or later for serial support.'
+    python3 "$root/serial-gateway/python_env.py"
+}
 action=${1:-}
 case "$action" in
     -h|--help) usage; exit 0 ;;
+    serial)
+        shift
+        case ${1:-} in list|attach|detach|status) ;; *) usage >&2; exit 2 ;; esac
+        python=$(serial_python)
+        exec "$python" "$root/serial-gateway/session.py" "$@" ;;
     new|open|delete|rebuild) shift ;;
     *) usage >&2; exit 2 ;;
 esac
-url= name= serial= vscode=0 codex=0 all=0
+url= name= serial= use_serial=0 vscode=0 codex=0 all=0
 if [[ $action == rebuild ]]; then
     (( $# == 0 )) || die 'Usage: runisle rebuild'
 elif [[ $action == new ]]; then
@@ -41,7 +55,10 @@ fi
 while (( $# )); do
     case "$1" in
         --name) [[ $action == new && -n ${2:-} && -z $name ]] || die 'Use --name NAME once with new.'; name=$2; shift ;;
-        --serial) [[ $action != delete && -n ${2:-} && ${2:-} != -* && -z $serial ]] || die 'Use --serial DEVICE once with new or open.'; serial=$2; shift ;;
+        --serial)
+            [[ $action != delete && $use_serial == 0 ]] || die 'Use --serial once with new or open.'
+            use_serial=1
+            if [[ -n ${2:-} && $2 != -* ]]; then serial=$2; shift; fi ;;
         --codex) [[ $action != delete ]] || die 'Use --codex with new or open.'; codex=1 ;;
         --vscode) [[ $action != delete ]] || die 'Use --vscode with new or open.'; vscode=1 ;;
         *) die 'Unexpected argument. See runisle --help.' ;;
@@ -64,12 +81,8 @@ if [[ $action != rebuild ]] && (( ! all && ! generate )); then
     [[ $name =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || die 'Supply a name using lowercase letters, digits, and internal hyphens.'
 fi
 [[ $action == rebuild || ( -t 0 && -t 1 ) ]] || die 'Run from an interactive terminal.'
-root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 command -v docker >/dev/null || die 'Install the Docker CLI.'
-if [[ -n $serial ]]; then
-    command -v python3 >/dev/null || die 'Install Python 3 to use --serial.'
-    serial_python=$(python3 "$root/serial-gateway/python_env.py")
-fi
+if (( use_serial )); then python=$(serial_python); fi
 docker=(docker --context colima)
 if ! "${docker[@]}" info >/dev/null 2>&1; then
     colima start --profile default --runtime docker --activate=false
@@ -83,18 +96,16 @@ image="local/runisle:$uid-$gid"
 
 build_image() {
     "${docker[@]}" build "$@" --tag "$image" --build-arg "HOST_UID=$uid" \
-        --build-arg "HOST_GID=$gid" - < "$root/Dockerfile"
+        --build-arg "HOST_GID=$gid" --file "$root/Dockerfile" "$root/serial-gateway"
 }
 if [[ $action == rebuild ]]; then
     build_image --pull --no-cache
     exec "${docker[@]}" run --rm "$image" codex --version
 fi
 
-container_id= gateway_pid= gateway_state= rollback=
+container_id= rollback=
 finish() {
     if [[ -n $container_id ]]; then "${docker[@]}" rm -f "$container_id" >/dev/null 2>&1 || true; fi
-    if [[ -n $gateway_pid ]]; then kill "$gateway_pid" 2>/dev/null || true; wait "$gateway_pid" 2>/dev/null || true; fi
-    if [[ -n $gateway_state ]]; then rm -f "$gateway_state"; fi
     if [[ -n $rollback ]]; then "${docker[@]}" volume rm "$rollback" >/dev/null 2>&1 || true; fi
 }
 trap finish EXIT
@@ -158,7 +169,11 @@ mounts=(--mount "type=volume,source=$volume,target=/workspace")
 if (( codex )); then
     mounts+=(--mount "type=volume,source=codex-sandbox-$uid-$gid,target=/home/node/.codex")
 fi
-container_id=$("${docker[@]}" run -d --rm --init --name "$volume" \
+launch=("${docker[@]}" run -d -e "RUNISLE_WORKSPACE=$name")
+if (( use_serial )); then
+    launch=("$python" "$root/serial-gateway/session.py" launch "$name" "$serial")
+fi
+container_id=$("${launch[@]}" --rm --init --name "$volume" \
     --label "$owner" --label "$workspace_label=$volume" "${mounts[@]}" \
     "$image" sleep infinity)
 if [[ $action == new ]]; then
@@ -176,26 +191,6 @@ printf 'Workspace: %s\n' "$name"
 
 printf 'Reopen: runisle open %s\n' "$name"
 
-session_env=()
-if [[ -n $serial ]]; then
-    gateway_state=$(mktemp)
-    "$serial_python" "$root/serial-gateway/rfc2217.py" "$serial" "$gateway_state" &
-    gateway_pid=$!
-    for ((attempt=0; attempt<100; attempt++)); do
-        [[ ! -s $gateway_state ]] || break
-        kill -0 "$gateway_pid" 2>/dev/null || die 'Could not start the serial gateway.'
-        sleep 0.1
-    done
-    [[ -s $gateway_state ]] || die 'Serial gateway startup timed out.'
-    port=$(cat "$gateway_state")
-    "${docker[@]}" exec "$container_id" node -e '
-      const socket = require("net").connect(Number(process.argv[1]), "host.docker.internal");
-      socket.setTimeout(3000, () => process.exit(1));
-      socket.once("error", () => process.exit(1));
-      socket.once("connect", () => socket.destroy());
-    ' "$port" || die 'The container could not reach the host serial gateway.'
-    session_env=(-e "RUNISLE_SERIAL_URL=rfc2217://host.docker.internal:$port?ign_set_control")
-fi
 find_vscode() {
     local cli
     for cli in "$(type -P code || true)" \
@@ -226,4 +221,4 @@ session=(bash -i)
 if (( codex )); then
     session=(bash -ec 'if ! codex login status; then codex login --device-auth; fi; exec codex --sandbox danger-full-access --ask-for-approval on-request')
 fi
-"${docker[@]}" exec -it ${session_env[@]+"${session_env[@]}"} -w /workspace/repo "$container_id" "${session[@]}"
+"${docker[@]}" exec -it -w /workspace/repo "$container_id" "${session[@]}"
