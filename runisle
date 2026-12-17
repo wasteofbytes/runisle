@@ -4,6 +4,7 @@ set -euo pipefail
 usage() {
     echo 'Usage: runisle new [HTTPS_URL] [--name NAME] [--codex] [--vscode] [--serial [DEVICE]]
        runisle open NAME [--codex] [--vscode] [--serial [DEVICE]]
+       runisle list
        runisle serial list
        runisle serial attach NAME [DEVICE]
        runisle serial status NAME
@@ -33,12 +34,12 @@ case "$action" in
         case ${1:-} in list|attach|detach|status) ;; *) usage >&2; exit 2 ;; esac
         python=$(serial_python)
         exec "$python" "$root/serial-gateway/session.py" "$@" ;;
-    new|open|delete|rebuild) shift ;;
+    new|open|list|delete|rebuild) shift ;;
     *) usage >&2; exit 2 ;;
 esac
 url= name= serial= use_serial=0 vscode=0 codex=0 all=0
-if [[ $action == rebuild ]]; then
-    (( $# == 0 )) || die 'Usage: runisle rebuild'
+if [[ $action == rebuild || $action == list ]]; then
+    (( $# == 0 )) || die "Usage: runisle $action"
 elif [[ $action == new ]]; then
     if (( $# )) && [[ $1 != -* ]]; then
         [[ $1 == https://* ]] || die 'Supply an HTTPS Git URL.'
@@ -79,15 +80,15 @@ elif [[ $action == new && -z $name ]]; then
     name=${name%.git}
     name=$(printf '%s' "$name" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C sed -E 's/[^a-z0-9-]+/-/g; s/^-+//; s/-+$//')
 fi
-if [[ $action != rebuild ]] && (( ! all && ! generate )); then
+if [[ $action != rebuild && $action != list ]] && (( ! all && ! generate )); then
     [[ $name =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || die 'Supply a name using lowercase letters, digits, and internal hyphens.'
 fi
-[[ $action == rebuild || ( -t 0 && -t 1 ) ]] || die 'Run from an interactive terminal.'
+[[ $action == rebuild || $action == list || ( -t 0 && -t 1 ) ]] || die 'Run from an interactive terminal.'
 command -v docker >/dev/null || die 'Install the Docker CLI.'
 if (( use_serial )); then python=$(serial_python); fi
 docker=(docker --context colima)
 if ! "${docker[@]}" info >/dev/null 2>&1; then
-    colima start --profile default --runtime docker --activate=false
+    colima start --profile default --runtime docker --activate=false >&2
 fi
 uid=$(id -u)
 gid=$(id -g)
@@ -95,6 +96,34 @@ owner="io.runisle.owner=$uid"
 workspace_label=io.runisle.workspace
 prefix="runisle-$uid"
 image="local/runisle:$uid-$gid"
+
+managed_volumes() {
+    "${docker[@]}" volume ls -q --filter "label=$owner" --filter "label=$workspace_label"
+}
+if [[ $action == list ]]; then
+    volumes=$(managed_volumes | LC_ALL=C sort)
+    if [[ -z $volumes ]]; then
+        echo 'No workspaces found.'
+        exit 0
+    fi
+    states=$("${docker[@]}" ps -a --filter "label=$owner" --filter "label=$workspace_label" \
+        --format "{{.Label \"$workspace_label\"}} {{.State}}")
+    # Container rows have two fields. The sorted volume names determine which rows to show.
+    printf '%s\n' "$states" "$volumes" | awk -v prefix="$prefix-" '
+        BEGIN { width = length("NAME") }
+        NF == 2 { state[$1] = $2; next }
+        NF == 1 && index($1, prefix) == 1 {
+            volume[++count] = $1
+            name[count] = substr($1, length(prefix) + 1)
+            if (length(name[count]) > width) width = length(name[count])
+        }
+        END {
+            printf "%-*s  %s\n", width, "NAME", "STATUS"
+            for (i = 1; i <= count; i++)
+                printf "%-*s  %s\n", width, name[i], (volume[i] in state ? state[volume[i]] : "saved")
+        }'
+    exit 0
+fi
 
 build_image() {
     "${docker[@]}" build "$@" --tag "$image" --build-arg "HOST_UID=$uid" \
@@ -125,9 +154,6 @@ if (( generate )); then
     done
 fi
 volume="$prefix-$name"
-managed_volumes() {
-    "${docker[@]}" volume ls -q --filter "label=$owner" --filter "label=$workspace_label"
-}
 if [[ $action == delete ]]; then
     volumes=$(managed_volumes)
     if (( ! all )); then

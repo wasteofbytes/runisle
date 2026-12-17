@@ -17,6 +17,10 @@ set -eu
 shift 2
 echo "$*" >> "$STATE/log"
 case "$1 ${2:-}" in
+    "info ") exit "${INFO_STATUS:-0}" ;;
+    "ps -a")
+        if [[ ${FAIL_QUERY:-} == ps ]]; then echo 'ps failed' >&2; exit 1; fi
+        printf '%s\n' "${CONTAINERS:-}" ;;
     "volume inspect")
         if [[ $3 == --format ]]; then
             cat "$STATE/${!#}"
@@ -28,7 +32,10 @@ case "$1 ${2:-}" in
     "volume create")
         if [[ ${RACE:-} ]]; then echo other > "$STATE/${!#}"
         else echo "${8#io.runisle.creation=}" > "$STATE/${!#}"; fi ;;
-    "volume ls") (cd "$STATE"; for f in runisle-*; do [[ ! -f $f ]] || echo "$f"; done) ;;
+    "volume ls")
+        if [[ ${FAIL_QUERY:-} == volumes ]]; then echo 'volumes failed' >&2; exit 1; fi
+        if [[ -n ${VOLUMES:-} ]]; then printf '%s\n' "$VOLUMES"
+        else (cd "$STATE"; for f in runisle-*; do [[ ! -f $f ]] || echo "$f"; done); fi ;;
     "volume rm") rm "$STATE/$3" ;;
     "run -d") echo abc123 ;;
     "exec -i") cat > "$STATE/url"; exit "${CLONE_STATUS:-0}" ;;
@@ -54,6 +61,7 @@ class Launcher(unittest.TestCase):
         self.path = f"{self.state}:{os.environ['PATH']}"
         for command, script in {
             "docker": DOCKER,
+            "colima": '#!/bin/bash\necho "colima $*" >> "$STATE/log"\necho "Starting Colima"\n',
             "code": '#!/bin/bash\necho "$0 $DOCKER_CONTEXT $*" >> "$STATE/log"\nexit "${CODE_STATUS:-0}"\n',
             "python3": '''#!/bin/bash
 if [[ $1 == */python_env.py ]]; then echo "$STATE/python3"
@@ -88,6 +96,46 @@ fi
         finally:
             os.close(master)
             os.close(slave)
+
+    def test_list_workspaces(self):
+        prefix = f"runisle-{os.getuid()}-"
+        volumes = "\n".join(prefix + name for name in ("web", "api", "my-project", "paused"))
+        containers = (f"{prefix}web running\n{prefix}api exited\n"
+                      f"{prefix}paused paused\n{prefix}unrelated running")
+        result = subprocess.run(
+            [self.launcher, "list"], stdin=subprocess.DEVNULL, capture_output=True,
+            text=True, check=True, timeout=10,
+            env=dict(os.environ, STATE=str(self.state), PATH=self.path,
+                     VOLUMES=volumes, CONTAINERS=containers, INFO_STATUS="1"),
+        )
+        self.assertEqual(result.stdout, "NAME        STATUS\n"
+                                        "api         exited\n"
+                                        "my-project  saved\n"
+                                        "paused      paused\n"
+                                        "web         running\n")
+        self.assertIn("Starting Colima", result.stderr)
+        filters = f"--filter label=io.runisle.owner={os.getuid()} --filter label=io.runisle.workspace"
+        self.assertEqual((self.state / "log").read_text().splitlines(), [
+            "info", "colima start --profile default --runtime docker --activate=false",
+            f"volume ls -q {filters}",
+            'ps -a ' + filters + ' --format {{.Label "io.runisle.workspace"}} {{.State}}',
+        ])
+
+    def test_list_empty_and_saved_only(self):
+        log, output = self.launch("list")
+        self.assertEqual(output.strip(), "No workspaces found.")
+        self.assertNotIn("ps -a", log)
+        self.launch("new", "--name", "a")
+        log, output = self.launch("list")
+        self.assertEqual(output.splitlines(), ["NAME  STATUS", "a     saved"])
+        self.assertNotIn("build", log)
+
+    def test_list_query_failure(self):
+        for query in ("volumes", "ps"):
+            _, output = self.launch("list", success=False, FAIL_QUERY=query,
+                                    VOLUMES=f"runisle-{os.getuid()}-api")
+            self.assertEqual(output, "")
+            self.assertIn(f"{query} failed", self.stderr)
 
     def test_blank_and_reopen(self):
         (self.state / "collision").touch()
@@ -185,7 +233,8 @@ fi
         self.assertIn("rm -f abc123", log)
         self.assertIn("volume rm", log)
         for args in ["new http://example.org/org/repo", "new --name Bad", "open",
-                     "new --serial --serial", "delete foo --codex", "rebuild --codex"]:
+                     "new --serial --serial", "delete foo --codex", "rebuild --codex",
+                     "list extra", "list --codex"]:
             log, _ = self.launch(*args.split(), success=False)
             self.assertEqual(log, "")
 

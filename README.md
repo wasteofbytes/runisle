@@ -313,12 +313,25 @@ Sessions start as a non-root user with network access and **passwordless sudo in
 
 ## Command reference
 
-Run these commands from an interactive Mac terminal.
+Run these commands on your Mac. To find a workspace by name, use `runisle list`.
+
+```console
+mac$ runisle list
+NAME        STATUS
+api         running
+my-project  saved
+web         saved
+```
+
+`running` means a container is active. `saved` means your files remain and you can reopen them with `runisle open NAME`. If a container exists in another state, such as `paused` or `exited`, Runisle shows that Docker state.
+
+The list includes only your local Runisle workspaces in Colima. It starts Colima if needed, works in a pipe and prints `No workspaces found.` when empty.
 
 | Command | Action |
 | --- | --- |
 | `runisle new [HTTPS_URL] [--name NAME]` | Create an empty workspace or clone a repo. |
 | `runisle open NAME` | Start a fresh session with existing files. |
+| `runisle list` | Show your local workspace names and container states in alphabetical order. |
 | `runisle serial list` | List USB serial interfaces on the Mac. |
 | `runisle serial attach NAME [DEVICE]` | Attach or switch a running workspace. |
 | `runisle serial status NAME` | Show the current connection. |
@@ -354,7 +367,7 @@ Check `colima status` and `docker --context colima info`. If the default profile
 <details>
 <summary>Updates, rebuilding and working from source</summary>
 
-The installed launcher checks GitHub's `main` branch before `new`, `open` and `rebuild`. A failed update stops the command before it touches the workspace. Check connectivity and retry. Help and deletion skip the update check.
+The installed launcher checks GitHub's `main` branch before `new`, `open` and `rebuild`. A failed update stops the command before it touches the workspace. Check connectivity and retry. Help, listing and deletion skip the update check.
 
 For a new Codex version, run `runisle rebuild` on your Mac, then exit and reopen existing sessions. If your launcher predates `rebuild`, rerun the installer once.
 
@@ -365,13 +378,7 @@ To try local source changes, run `./runisle rebuild` from your checkout and use 
 <details>
 <summary>Clone failed, workspace name taken or workspace missing</summary>
 
-Check the HTTPS URL, network connectivity and token permissions. If a name is taken, use `runisle open NAME` or create a separate copy with `--name`. To find a forgotten name, list your workspace volumes in the default Colima profile.
-
-```sh
-docker --context colima volume ls -q --filter "label=io.runisle.owner=$(id -u)" --filter label=io.runisle.workspace
-```
-
-Remove the `runisle-<uid>-` prefix from the volume name when reopening.
+Check the HTTPS URL, network connectivity and token permissions. Use `runisle list` to find a forgotten name. If a name is taken, reopen the saved workspace with `runisle open NAME` or create a separate copy with `--name`.
 
 </details>
 
