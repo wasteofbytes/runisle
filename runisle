@@ -9,6 +9,7 @@ usage() {
        runisle serial status NAME
        runisle serial detach NAME
        runisle rebuild
+       runisle remote --help  (Ubuntu VM)
        runisle delete (NAME | --all)
 
 Without a URL, new creates an empty workspace. Omit --name to use the
@@ -26,6 +27,7 @@ serial_python() {
 action=${1:-}
 case "$action" in
     -h|--help) usage; exit 0 ;;
+    remote) shift; exec python3 "$root/remote.py" "$@" ;;
     serial)
         shift
         case ${1:-} in list|attach|detach|status) ;; *) usage >&2; exit 2 ;; esac

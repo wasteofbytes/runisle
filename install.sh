@@ -38,4 +38,12 @@ install_runisle() {
     echo 'Installed Runisle. Run ~/.local/bin/runisle --help now, or run runisle in a new terminal.'
 }
 
-install_runisle
+case "${1:-}" in
+    --remote)
+        [[ $# == 1 && $(uname -s) == Linux ]] || { echo 'Use --remote on Ubuntu 24.04.' >&2; exit 2; }
+        install_runisle
+        echo 'Run ~/.local/bin/runisle remote setup from an interactive SSH session.'
+        ;;
+    '') install_runisle ;;
+    *) echo 'Usage: install.sh [--remote]' >&2; exit 2 ;;
+esac

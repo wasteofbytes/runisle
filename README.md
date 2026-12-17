@@ -4,7 +4,7 @@
 
 Runisle gives you a local Linux workspace on your Mac. Install a tool with `sudo`, try a new framework or let Codex work on a separate checkout. When you exit, Runisle removes the container. Your project files stay ready for next time.
 
-[Get started](#get-started) · [VS Code](#keep-working-in-vs-code) · [Workflows](#work-your-way) · [What persists](#what-stays-and-what-disappears) · [Commands](#command-reference) · [Troubleshooting](#troubleshooting)
+[Get started](#get-started) · [Ubuntu VM](#runisle-remote-on-ubuntu) · [VS Code](#keep-working-in-vs-code) · [Workflows](#work-your-way) · [What persists](#what-stays-and-what-disappears) · [Commands](#command-reference) · [Troubleshooting](#troubleshooting)
 
 ## See it in action
 
@@ -75,6 +75,64 @@ exit
 Back on your Mac, use the printed `runisle open` command. Run `cat note.txt` inside the new session to see your file again.
 
 > **Upgrading from an earlier version?** Both `new` and `open` now start Bash by default. Use `runisle open NAME --codex` for the previous Codex workflow. Existing workspaces and saved sign-ins carry over. Both session types now have passwordless sudo inside the container.
+
+## Runisle Remote on Ubuntu
+
+Run Codex directly on an always-on Ubuntu 24.04 LTS VM and control it from ChatGPT mobile. Your Mac can be off. This experimental workflow depends on [Codex Remote](https://github.com/openai/codex/blob/main/codex-rs/app-server-daemon/README.md) and account support for manual pairing. Verify pairing before adding GitHub or deployment credentials.
+
+**Use a dedicated personal VM.** The `runisle` account has passwordless sudo. Codex defaults to full access with approvals disabled. It can read every secret on this VM, change system services and use any connected accounts. A repository, dependency or prompt can influence what it does. Keep unrelated data off the host and enforce deployment restrictions on each destination. The container isolation and automatic cleanup described elsewhere in this guide apply only to the Mac workflow.
+
+### Set up and pair
+
+Start with an SSH session as an administrator with sudo, curl, Python 3 and systemd. The VM needs outbound internet access. Runisle opens no extra inbound port.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/wasteofbytes/runisle/main/install.sh | bash -s -- --remote
+~/.local/bin/runisle remote setup
+```
+
+From a source checkout, use `./runisle remote setup` instead. The installer downloads the published main branch. Open a new login shell to pick up `runisle` on PATH.
+
+1. Review the access warning and type `FULL ACCESS`. Setup creates a dedicated Linux user, installs Git, GitHub CLI, SSH and Codex, and pins the daemon to the installed CLI. Setup refuses to adopt an unrelated existing `runisle` account.
+2. Follow the device sign-in instructions using your ChatGPT account. Keep sign-in and pairing codes private.
+3. In ChatGPT mobile, open Codex Remote with the same account and use the manual pairing option. Enter the short-lived code printed by setup. Get a fresh one with `runisle remote pair`.
+4. Select the VM and `/home/runisle/projects`. With SSH disconnected and the laptop off, ask Codex to run `hostname`, `id -un` and `sudo -n true`. Confirm the expected VM, the user `runisle` and successful sudo. Check the client's permission settings if it requests approval.
+5. Start a task that writes a file after a short delay, disconnect the phone and return to check the file. Reboot the VM when idle and confirm it reconnects with the file intact. In-flight commands can be interrupted by reboot and are never automatically replayed by Runisle.
+
+Projects, installed software, account settings and credentials persist on the VM. Use normal Linux paths anywhere on the host. There is no Docker or Colima prerequisite.
+
+### Connect GitHub and deployment targets
+
+Both steps are optional. Run these commands from your administrator's SSH session.
+
+```sh
+runisle remote github setup
+runisle remote ssh setup staging
+```
+
+GitHub setup checks the account, offers browser login if needed and configures Git over HTTPS for the service user. On a headless VM, GitHub CLI may store its token in plaintext under `~runisle/.config/gh`. Use a GitHub identity with only the required repository access. Set a Git author name and email for your checkout before committing.
+
+SSH setup prompts for a hostname or IPv4 address and a deployment user on port 22. It creates a separate passphrase-free Ed25519 key per alias and reuses it on retries. Install **only the displayed public key** in that user's `authorized_keys` on the target. Compare the host fingerprint with a trusted source, such as the target VM console, before accepting it. The connection test runs `true`. Choose a new alias if the destination changes.
+
+Try a private test repository first. Ask Codex to clone it under `~/projects`, make a small change, run the tests, push a branch and open a pull request. Then run the project's deployment script against `staging` and check its health endpoint. The alias works from the service account as `ssh staging`. Destinations decide which deployment commands are permitted.
+
+### Manage Remote
+
+| Command | Effect |
+| --- | --- |
+| `runisle remote status` | Check local service state, ChatGPT sign-in and CLI/daemon versions. A live mobile session confirms actual connectivity. |
+| `runisle remote logs` | Show the last 100 systemd journal entries. Review before sharing. |
+| `runisle remote pair` | Request another temporary pairing code. |
+| `runisle remote stop` | Stop Remote and disable startup at boot. |
+| `runisle remote start` | Enable startup at boot and start Remote. |
+| `runisle remote restart` | Restart the service without changing boot settings. |
+| `runisle remote update` | Update the installed Runisle package and Codex CLI, pin the daemon again and restore the prior running state. In a checkout, update the source separately. |
+| `runisle remote setup` | Repair setup, check login, enable and restart the service, and pair again. |
+| `runisle remote uninstall` | Disable and remove the service and its sudo rule. Keep the account, UID record, projects, credentials and installed software. |
+
+Run setup, updates and restarts when idle. If login fails, retry setup. If pairing fails, check `status`, `logs`, outbound connectivity, the VM clock and your account's Remote availability. If the phone has no manual pairing option or the host remains unavailable, stop Remote and record the CLI version and redacted error before adding any credentials. The CLI's remote-control interface is experimental.
+
+Stopping Remote leaves the sudo grant in place. Uninstall removes that grant, but cannot undo other administrator changes or revoke external credentials. When retiring a VM, revoke connected sessions, GitHub access and target SSH keys separately.
 
 ## Keep working in VS Code
 
