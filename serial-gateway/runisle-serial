@@ -1,0 +1,142 @@
+#!/opt/runisle-serial/bin/python
+"""Use the current Runisle serial connection from any workspace shell."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import select
+import subprocess
+import sys
+import termios
+import time
+import tty
+
+import serial
+
+STATE = Path("/tmp/runisle-serial.json")
+
+
+def connection():
+    try:
+        return json.loads(STATE.read_text())
+    except FileNotFoundError:
+        # Older launchers supplied only the URL. A detached session has an
+        # explicit state file, so it never falls back to a stale launch URL.
+        url = os.environ.get("RUNISLE_SERIAL_URL")
+        if url:
+            return dict(url=url, connected=True, mode="uart" if "ign_set_control" in url else "native")
+        return {}
+
+
+def describe(state):
+    name = state.get("name", os.environ.get("RUNISLE_WORKSPACE", "NAME"))
+    if not state.get("connected"):
+        if state.get("unique"):
+            return f"Waiting for {state['label']} {state['serial']}. To switch, run on the Mac: runisle serial attach {name}"
+        return f"Disconnected. On the Mac, run: runisle serial attach {name}"
+    details = " ".join(state.get(k, "") for k in ("path", "label", "usb", "serial", "mode"))
+    return f"{details.strip()}\n{state['url']}\n{state.get('error', '')}\nrunisle-serial monitor | runisle-serial check"
+
+
+def command(state, args):
+    env = os.environ.copy()
+    for key in ("RUNISLE_SERIAL_URL", "ESPTOOL_PORT", "PLATFORMIO_UPLOAD_PORT"):
+        env[key] = state["url"]
+    if Path(args[0]).name in ("esptool", "esptool.py") and state["mode"] == "native":
+        if not any(a in ("--before", "--port", "-p") or a.startswith(("--before=", "--port=", "-p"))
+                   for a in args[1:]):
+            args = [args[0], "--before", "usb-reset", *args[1:]]
+    return args, env
+
+
+def monitor(state, baud):
+    # Reconnect only the console. Discard input while disconnected.
+    token = state.get("token")
+    interactive = sys.stdin.isatty()
+    if interactive:
+        saved = termios.tcgetattr(sys.stdin)
+        tty.setcbreak(sys.stdin.fileno())
+    try:
+        while state.get("url") and state.get("token") == token:
+            if state.get("connected"):
+                try:
+                    with serial.serial_for_url(state["url"], baud, timeout=0.1) as port:
+                        print("Connected. Ctrl+] exits.", file=sys.stderr)
+                        while True:
+                            data = port.read(port.in_waiting or 1)
+                            if data:
+                                sys.stdout.buffer.write(data)
+                                sys.stdout.buffer.flush()
+                            if interactive and select.select([sys.stdin], [], [], 0)[0]:
+                                data = os.read(sys.stdin.fileno(), 1024)
+                                if not data or b"\x1d" in data:
+                                    return 0
+                                port.write(data)
+                except OSError as error:
+                    print(f"Serial link lost ({error}). Waiting for the same device.", file=sys.stderr)
+            if interactive and select.select([sys.stdin], [], [], 0.5)[0]:
+                if b"\x1d" in os.read(sys.stdin.fileno(), 1024):
+                    return 0
+            elif not interactive:
+                time.sleep(0.5)
+            state = connection()
+            if not state.get("connected") and not state.get("unique") and state.get("token") == token:
+                print(describe(state), file=sys.stderr)
+                return 1
+            if state.get("error") and state.get("connected"):
+                print(state["error"], file=sys.stderr)
+                return 1
+        print("Serial device detached or switched. Start the monitor again.", file=sys.stderr)
+        return 1
+    finally:
+        if interactive:
+            termios.tcsetattr(sys.stdin, termios.TCSADRAIN, saved)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="action", required=True)
+    commands.add_parser("status", help="show the connection without opening the board")
+    commands.add_parser("url", help="print the current RFC 2217 URL")
+    commands.add_parser("check", help="reset an ESP32 and read its flash ID")
+    console = commands.add_parser("monitor", help="open a reconnecting serial console")
+    console.add_argument("--baud", type=int, default=115200)
+    commands.add_parser("exec", help="run a command once with the current port").add_argument(
+        "command", nargs=argparse.REMAINDER)
+    args = parser.parse_args()
+    state = connection()
+    if args.action == "status":
+        print(describe(state))
+        return 0
+    if not state.get("connected"):
+        print(describe(state), file=sys.stderr)
+        return 1
+    if args.action == "url":
+        print(state["url"])
+        return 0
+    if args.action == "monitor":
+        if args.baud <= 0:
+            console.error("--baud must be positive")
+        return monitor(state, args.baud)
+    if args.action == "check":
+        argv, env = command(state, ["esptool", "flash-id"])
+        result = subprocess.run(argv, env=env)
+        if result.returncode:
+            print(describe(connection()), file=sys.stderr)
+            print("Close other monitors, verify the USB socket and cable, then hold BOOT, tap RESET "
+                  "and release BOOT before retrying.", file=sys.stderr)
+        return result.returncode
+    if not args.command:
+        parser.error("Supply a command after exec.")
+    argv, env = command(state, args.command)
+    os.execvpe(argv[0], argv, env)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except (OSError, ValueError) as error:
+        sys.exit(f"runisle-serial: {error}")

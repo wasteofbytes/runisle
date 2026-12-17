@@ -32,7 +32,7 @@ case "$1 ${2:-}" in
     "volume rm") rm "$STATE/$3" ;;
     "run -d") echo abc123 ;;
     "exec -i") cat > "$STATE/url"; exit "${CLONE_STATUS:-0}" ;;
-    "build "*) cat >/dev/null ;;
+    "build "*) test -f "${!#}/runisle-serial" ;;
 esac
 '''
 
@@ -49,7 +49,13 @@ class Launcher(unittest.TestCase):
             "code": '#!/bin/bash\necho "$0 $DOCKER_CONTEXT $*" >> "$STATE/log"\nexit "${CODE_STATUS:-0}"\n',
             "python3": '''#!/bin/bash
 if [[ $1 == */python_env.py ]]; then echo "$STATE/python3"
-else echo 4567 > "$3"; exec sleep 15; fi
+else
+    echo "$*" >> "$STATE/log"
+    if [[ $2 == launch ]]; then
+        shift 4
+        exec docker --context colima run -d "$@"
+    fi
+fi
 ''',
         }.items():
             path = self.state / command
@@ -89,8 +95,21 @@ else echo 4567 > "$3"; exec sleep 15; fi
         self.assertIn("target=/home/node/.codex", log)
         self.assertIn("codex login", log)
         self.assertIn("attached-container+616263313233/workspace/repo", log)
-        self.assertIn("RUNISLE_SERIAL_URL=rfc2217://host.docker.internal:4567", log)
+        self.assertIn(f"session.py launch {name} /dev/example", log)
         self.assertNotIn("mkdir", log)
+
+    def test_serial_without_path(self):
+        log, _ = self.launch("new", "--name", "bench", "--serial")
+        self.assertIn("session.py launch bench  --rm", log)
+
+    def test_optional_device_and_live_commands(self):
+        log, _ = self.launch("new", "--name", "bench", "--serial", "--codex")
+        self.assertIn("session.py launch bench  --rm", log)
+        self.assertIn("codex login", log)
+        for args in ("list", "attach bench", "status bench", "detach bench"):
+            log, _ = self.launch("serial", *args.split())
+            self.assertIn("session.py " + args, log)
+            self.assertNotIn("build", log)
 
     def test_vscode_discovery(self):
         # Keep the host's code executable out of the search path.
@@ -103,6 +122,7 @@ else echo 4567 > "$3"; exec sleep 15; fi
             '"/Applications/', '"$STATE/Applications/'))
         self.launcher.chmod(0o755)
         (self.state / "Dockerfile").symlink_to(ROOT / "Dockerfile")
+        (self.state / "serial-gateway").symlink_to(ROOT / "serial-gateway")
         home = self.state / "home"
         bundle = "Applications/Visual Studio Code.app/Contents/Resources/app/bin/code"
         system, user = self.state / bundle, home / bundle
@@ -136,7 +156,7 @@ else echo 4567 > "$3"; exec sleep 15; fi
         self.assertEqual((self.state / "url").read_text().strip(), url)
         self.assertIn("runisle open my-repo", output)
         log, _ = self.launch("open", "my-repo", "--serial", "/dev/example")
-        self.assertIn("RUNISLE_SERIAL_URL=", log)
+        self.assertIn("session.py launch my-repo /dev/example", log)
         self.assertIn("bash -i", log)
         self.assertNotIn("codex", log)
         self.assertIn("test -f /workspace/.ready", log)
@@ -157,7 +177,7 @@ else echo 4567 > "$3"; exec sleep 15; fi
         self.assertIn("rm -f abc123", log)
         self.assertIn("volume rm", log)
         for args in ["new http://example.org/org/repo", "new --name Bad", "open",
-                     "new --serial", "delete foo --codex", "rebuild --codex"]:
+                     "new --serial --serial", "delete foo --codex", "rebuild --codex"]:
             log, _ = self.launch(*args.split(), success=False)
             self.assertEqual(log, "")
 

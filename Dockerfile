@@ -10,6 +10,7 @@ RUN apt-get update \
     && codex --version
 
 ENV PATH=/opt/runisle-serial/bin:$PATH
+COPY --chmod=755 runisle-serial /opt/runisle-serial/bin/runisle-serial
 
 ARG HOST_UID
 ARG HOST_GID

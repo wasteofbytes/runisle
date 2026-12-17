@@ -187,34 +187,53 @@ Follow the device sign-in prompt on first use. Try asking Codex to run the test 
 
 ### Connect a serial device
 
-The optional **RFC 2217 serial gateway** lets compatible tools in Linux exchange data with a USB-to-UART adapter attached to your Mac. Use it for device logs, interactive consoles and serial development.
-
-On your Mac, install Python 3.10 or later, find the adapter and substitute its path below.
+On your Mac, plug in a board and start a workspace with Python 3.10 or later installed.
 
 ```sh
-ls /dev/cu.*
-runisle new --name bench --serial /dev/cu.usbserial-0001
+runisle new --name bench --serial
+# For an existing workspace
+runisle open bench --serial
 ```
 
-Inside the Runisle shell, open the bundled pySerial terminal. Match the baud rate to your device.
+Runisle selects a single USB serial interface automatically. If several appear, choose one by number. Check the USB ID and serial number because both ESP32 sockets can appear as `cu.usbmodem*`. Espressif USB Serial/JTAG uses `303A:1001`. WCH UART adapters include `1A86:55D3`. To skip the picker, use `runisle open bench --serial /dev/cu.usbmodem2101` with your own path.
+
+With no USB serial device, the workspace opens disconnected. You can also start without `--serial`. In another **Mac terminal**, use these commands while the workspace is running. Attach returns immediately. Repeat it to switch devices.
 
 ```sh
-python -m serial.tools.miniterm "$RUNISLE_SERIAL_URL" 115200
+runisle serial list
+runisle serial attach bench
+runisle serial status bench
+runisle serial attach bench /dev/cu.usbmodem2101
+runisle serial detach bench
 ```
 
-Press **Ctrl+]** to close the terminal. Other RFC 2217 clients can use the session URL too. For example, with a compatible ESP32 connected, read its flash ID using the bundled esptool.
+In **Bash, Codex or a VS Code terminal inside the workspace**, use the bundled helper. Status and URL do not open the board. The monitor defaults to 115200 baud. Press Ctrl+] to exit.
 
 ```sh
-esptool --port "$RUNISLE_SERIAL_URL" flash-id
+runisle-serial status
+runisle-serial url
+runisle-serial monitor --baud 115200
 ```
+
+Close the monitor before using another client. For an ESP32, `runisle-serial check` resets the board and reads its flash ID without writing firmware. If the check receives no response or only zero bytes, check the selected socket, cable and power, close other clients and try BOOT plus RESET. Seeing a USB adapter alone does not confirm communication with the chip.
+
+```sh
+runisle-serial check
+runisle-serial exec esptool flash-id
+# In a PlatformIO project with PlatformIO installed
+runisle-serial exec pio run -t upload
+```
+
+Runisle forwards native USB control signals and selects `--before usb-reset` for direct esptool commands on Espressif USB Serial/JTAG. Explicit port or reset options take precedence. UART uses Espressif's standard UART reset handling. PlatformIO receives the upload port. If the project needs native USB reset, configure its esptool upload flags to use `--before usb-reset` in place of the default reset. Opening any serial client can reset the board.
 
 <details>
-<summary>Gateway setup and compatibility</summary>
+<summary>Reconnection, compatibility and setup</summary>
 
-- The Mac helper reuses compatible pySerial and esptool packages or installs them in a private Python environment under `~/.local/share/runisle`.
-- The gateway listens on the Mac's loopback interface and serves one client at a time. It stops with the session. Reconnect an unplugged adapter at the same path and restart your serial client.
-- Runisle sets `RUNISLE_SERIAL_URL` in the launched Bash or Codex process and its children. Separate VS Code terminals do not inherit it automatically.
-- The gateway forwards a serial port. It does not expose arbitrary USB devices. Its Espressif redirector interprets DTR and RTS signals as reset sequences, so check compatibility with devices that rely on those lines or could reset on connection.
+- The Mac reuses compatible pySerial and esptool packages or installs them in a private environment under `~/.local/share/runisle`. The workspace image includes the helper. Reopen older sessions once with the updated Runisle version.
+- Each workspace has one loopback RFC 2217 gateway and accepts one client at a time. Detach or exit to stop it. A unique matching vendor ID, product ID and USB serial number allow a changed path after replug. After an observed unplug without a unique identity, reattach explicitly. Select a different board or socket explicitly with `runisle serial attach bench`.
+- The bundled monitor waits for a matching device. A deliberate switch ends the old monitor. Runisle never restarts uploads or replays commands. Check board state before retrying an interrupted flash.
+- `RUNISLE_SERIAL_URL`, `ESPTOOL_PORT` and `PLATFORMIO_UPLOAD_PORT` are launch-time defaults when connected at startup. Existing shell environments cannot change on attach. Use `runisle-serial exec` or `--port "$(runisle-serial url)"` for the current endpoint after a switch.
+- If the gateway is unreachable, check Colima connectivity to `host.docker.internal`. Use `runisle serial status bench` to check the session. A busy port or permission error may only appear after a connection attempt.
 
 </details>
 
@@ -242,6 +261,10 @@ Run these commands from an interactive Mac terminal.
 | --- | --- |
 | `runisle new [HTTPS_URL] [--name NAME]` | Create an empty workspace or clone a repo. |
 | `runisle open NAME` | Start a fresh session with existing files. |
+| `runisle serial list` | List USB serial interfaces on the Mac. |
+| `runisle serial attach NAME [DEVICE]` | Attach or switch a running workspace. |
+| `runisle serial status NAME` | Show the current connection. |
+| `runisle serial detach NAME` | Release the workspace connection. |
 | `runisle rebuild` | Rebuild the shared image without cache and show the installed Codex version. |
 | `runisle delete NAME` | Confirm deletion of one workspace. |
 | `runisle delete --all` | Review and confirm deletion of all your Runisle workspaces in Colima. |
@@ -253,7 +276,7 @@ Combine these options on `new` or `open`. They apply to the current session only
 | --- | --- |
 | `--codex` | Launch Codex instead of Bash and mount its shared home. |
 | `--vscode` | Attach VS Code to the workspace. |
-| `--serial DEVICE` | Connect one Mac serial port through the gateway. |
+| `--serial [DEVICE]` | Select a USB serial device or supply an explicit Mac port. |
 
 Names accept lowercase letters, digits and internal hyphens. When cloning, put the URL before the options.
 

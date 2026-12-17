@@ -14,12 +14,12 @@ def supports_gateway(python):
 
 
 def gateway_python():
+    if sys.version_info < (3, 10):
+        sys.exit("runisle: Install Python 3.10 or later for serial support.")
     host = Path(sys.executable)
     if supports_gateway(host):
         return host
 
-    if sys.version_info < (3, 10):
-        sys.exit("runisle: Install Python 3.10 or later to set up --serial.")
     store = Path.home() / ".local" / "share" / "runisle"
     store.mkdir(parents=True, exist_ok=True)
     env = store / f"serial-venv-{sys.version_info.major}.{sys.version_info.minor}"
