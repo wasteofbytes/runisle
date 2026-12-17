@@ -37,6 +37,14 @@ esac
 '''
 
 
+class WorkspaceImage(unittest.TestCase):
+    def test_serial_helper_with_legacy_builder(self):
+        dockerfile = (ROOT / "Dockerfile").read_text()
+        self.assertNotRegex(dockerfile, r"(?im)^\s*COPY\s+.*--chmod")
+        helper = "/opt/runisle-serial/bin/runisle-serial"
+        self.assertIn(f"COPY runisle-serial {helper}\nRUN chmod 755 {helper}", dockerfile)
+
+
 class Launcher(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
