@@ -137,6 +137,11 @@ fi
             self.assertEqual(output, "")
             self.assertIn(f"{query} failed", self.stderr)
 
+    def vscode_uri(self, name):
+        container = f"/runisle-{os.getuid()}-{name}"
+        target = f'{{"containerName":"{container}"}}'.encode().hex()
+        return f"vscode-remote://attached-container+{target}/workspace/repo"
+
     def test_blank_and_reopen(self):
         (self.state / "collision").touch()
         log, output = self.launch("new")
@@ -150,7 +155,7 @@ fi
         log, _ = self.launch("open", name, "--codex", "--vscode", "--serial", "/dev/example")
         self.assertIn("target=/home/node/.codex", log)
         self.assertIn("codex login", log)
-        self.assertIn("attached-container+616263313233/workspace/repo", log)
+        self.assertIn(self.vscode_uri(name), log)
         self.assertIn(f"session.py launch {name} /dev/example", log)
         self.assertNotIn("mkdir", log)
 
@@ -191,7 +196,7 @@ fi
         for path in (cli, system, user):
             log, _ = self.launch("open", "notif", "--vscode", HOME=str(home))
             self.assertIn(f"{path} colima --new-window --folder-uri "
-                          "vscode-remote://attached-container+616263313233/workspace/repo", log)
+                          f"{self.vscode_uri('notif')}", log)
             self.assertEqual(self.stderr, "")
             path.unlink()
 
@@ -204,6 +209,7 @@ fi
     def test_vscode_failure_keeps_codex_running(self):
         log, _ = self.launch("new", "--name", "notif", "--vscode", "--codex", CODE_STATUS="1")
         self.assertIn("codex login", log)
+        self.assertIn(self.vscode_uri("notif"), log)
         self.assertIn("in the Colima context and open /workspace/repo", self.stderr)
 
     def test_clone_and_switch_to_shell(self):
