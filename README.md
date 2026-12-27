@@ -3,7 +3,7 @@
   Runisle
 </h1>
 
-<p align="center"><strong>Try a change in Linux without touching your current checkout.</strong></p>
+<p align="center"><strong>A ready-to-use Linux development sandbox for your Mac.</strong></p>
 
 <p align="center">
   <a href="#quick-start"><img alt="macOS" src="docs/assets/macos.svg"></a>
@@ -11,9 +11,9 @@
   <a href="LICENSE"><img alt="MIT license" src="docs/assets/license.svg"></a>
 </p>
 
-Runisle turns a Git URL into a separate Linux workspace on your Mac. Reproduce a bug without stashing your edits, or let **Codex** try a fix while you review the diff in **VS Code**.
+Run `runisle new` to open an empty workspace with Bash, Git, Python, Node.js and passwordless `sudo`. No repository or AI account required.
 
-Install system tools with `sudo` inside the container. They disappear when you exit. Runisle keeps everything under `/workspace`, including your branches, uncommitted edits and project dependencies.
+Try a new toolchain without installing it on macOS. Each session starts in a fresh Linux container. Files and dependencies under `/workspace` persist. System packages you install disappear on exit.
 
 ## Quick start
 
@@ -24,51 +24,53 @@ brew install docker colima
 curl -fsSL https://raw.githubusercontent.com/wasteofbytes/runisle/main/install.sh | /bin/bash
 ```
 
-### Run tests in a separate Git clone
-
-In a new Bash or zsh terminal on your Mac, clone Runisle itself into a workspace called `playground`.
+Open a new Bash or zsh terminal on your Mac. Here we'll name the workspace `playground` so it's easy to reopen.
 
 ```sh
-runisle new https://github.com/wasteofbytes/runisle.git --name playground
+runisle new --name playground
 ```
 
-Runisle starts Colima if needed. The first build can take a few minutes. When Bash opens in `/workspace/repo`, create a branch and run the CLI tests.
+Runisle starts Colima if needed and opens Bash in `/workspace/repo`. The first build can take a few minutes.
+
+Type `exit` to return to your Mac. Reopen the workspace with `runisle open playground` or add `--vscode` as shown below.
+
+## Use VS Code on your Mac
+
+Install [VS Code and the Dev Containers extension](docs/vscode.md). With the previous session closed, run this on your Mac.
 
 ```sh
-git switch -c check-names
-python3 tests/test_cli.py
+runisle open playground --vscode
 ```
 
-Look for `OK`, then type `exit`.
+Keep the Mac terminal open. VS Code runs on your Mac with your usual theme and shortcuts. You edit files directly in the sandbox. Run `uname -s` in the integrated terminal and you'll see `Linux`.
 
-### Reopen on the same branch
+## Clone, commit and sync with Git
 
-Back on your Mac, choose one command. Each opens `playground` in a fresh container on the `check-names` branch.
+Run `git init` inside an empty sandbox, or start a new one from an HTTPS Git URL in a Mac terminal.
 
-VS Code needs the [Dev Containers extension](docs/vscode.md). [Codex has full access inside the container](docs/workspaces.md#use-codex-in-a-workspace), including workspace files and credentials.
+```sh
+runisle new https://github.com/wasteofbytes/runisle.git --name demo
+```
 
-| Open with | Run on your Mac |
-| --- | --- |
-| Bash | `runisle open playground` |
-| Codex | `runisle open playground --codex` |
-| VS Code | `runisle open playground --vscode` |
-| Codex and VS Code together | `runisle open playground --codex --vscode` |
+Create branches, commit, pull and [push to your remote](docs/workspaces.md#private-repositories-and-pushing-changes) from Bash or VS Code's Source Control view. Your Git history and uncommitted edits stay in the workspace.
 
-In Bash, run `git branch --show-current` to verify you're still on `check-names`.
+## Work with AI coding agents
 
-### Review a Codex change in VS Code
+**Codex is built in.** Start with `runisle new --codex` or exit the `demo` session and reopen it with Codex and VS Code together.
 
-If you opened both tools, keep the Mac terminal running. Sign in to Codex when prompted and ask it to cover a missing test case.
+```sh
+runisle open demo --codex --vscode
+```
 
-> Add a test in `tests/test_cli.py` that verifies `runisle new --name demo-` fails before calling Docker. Run `python3 tests/test_cli.py` and leave the changes uncommitted.
+Sign in on first use. Each `--codex` launch starts a new session inside the container and reuses your saved sign-in across workspaces.
 
-Review the diff in **Source Control** and rerun the tests in VS Code's integrated terminal.
+Give Codex a task in the original terminal and review the diff in VS Code. Run `codex` in an integrated terminal for another session on the same files, or [use separate workspaces](docs/workspaces.md#compare-two-approaches) for independent changes.
 
-## Use your own repository
+[Codex has full access inside the container](docs/workspaces.md#use-codex-in-a-workspace), including available credentials.
 
-Replace the example URL with [your repository's HTTPS URL](docs/workspaces.md#start-with-a-git-repository). Give each task a different `--name` to [work on two changes in parallel](docs/workspaces.md#compare-two-approaches). [Commit and push](docs/workspaces.md#private-repositories-and-pushing-changes) any work you want to keep before [deleting the workspace](docs/README.md#delete-a-workspace).
+**Claude Code** support is coming soon.
 
-[Guides and commands](docs/README.md) · [Troubleshooting](docs/troubleshooting.md)
+[Guides and commands](docs/README.md) · [What persists](docs/workspaces.md#what-stays-and-what-disappears) · [Troubleshooting](docs/troubleshooting.md)
 
 ## Contributing
 
