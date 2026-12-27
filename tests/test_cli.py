@@ -1,5 +1,6 @@
 """Exercise the actual interactive launcher with a temporary Docker command recorder."""
 
+import json
 import os
 from pathlib import Path
 import pty
@@ -139,7 +140,8 @@ fi
 
     def vscode_uri(self, name):
         container = f"/runisle-{os.getuid()}-{name}"
-        target = f'{{"containerName":"{container}"}}'.encode().hex()
+        payload = {"containerName": container, "settings": {"context": "colima"}}
+        target = json.dumps(payload, separators=(",", ":")).encode().hex()
         return f"vscode-remote://attached-container+{target}/workspace/repo"
 
     def test_blank_and_reopen(self):
@@ -194,7 +196,8 @@ fi
             path.chmod(0o755)
         self.launch("new", "--name", "notif")
         for path in (cli, system, user):
-            log, _ = self.launch("open", "notif", "--vscode", HOME=str(home))
+            log, _ = self.launch("open", "notif", "--vscode", HOME=str(home),
+                                 DOCKER_CONTEXT="default")
             self.assertIn(f"{path} colima --new-window --folder-uri "
                           f"{self.vscode_uri('notif')}", log)
             self.assertEqual(self.stderr, "")

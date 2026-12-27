@@ -239,7 +239,9 @@ open_vscode() {
         return 1
     fi
     # Dev Containers expects the Docker inspect name, including its leading slash.
-    hex=$(printf '{"containerName":"/%s"}' "$volume" | od -An -v -tx1 | tr -d ' \n')
+    # An existing VS Code process may not inherit the CLI's DOCKER_CONTEXT.
+    hex=$(printf '{"containerName":"/%s","settings":{"context":"colima"}}' "$volume" |
+        od -An -v -tx1 | tr -d ' \n')
     DOCKER_CONTEXT=colima "$cli" --new-window --folder-uri "vscode-remote://attached-container+$hex/workspace/repo"
 }
 
