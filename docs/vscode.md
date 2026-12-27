@@ -6,7 +6,7 @@ Edit files with VS Code on your Mac and run tests in its integrated Linux termin
 
 ## Connect to your workspace
 
-1. Install [VS Code](https://code.visualstudio.com/) and the [Dev Containers extension](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers) on your Mac. Configure VS Code to use the `colima` Docker context.
+1. Install [VS Code](https://code.visualstudio.com/) and the [Dev Containers extension](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers) on your Mac. Runisle includes the `colima` Docker context in the VS Code link and leaves your default Docker context unchanged.
 2. If you're still in the quick start shell, type `exit`. Back on your Mac, reopen the workspace with `--vscode`.
 
    ```sh
@@ -41,4 +41,4 @@ Codex runs in the original terminal. Open the changed files in Explorer, or use 
 ## Troubleshooting
 
 - **Runisle can't find VS Code.** Runisle looks for `code` on your `PATH`, then for `Visual Studio Code.app` in `/Applications` and `~/Applications`, in that order. If you installed it elsewhere, [add `code` to your PATH](https://code.visualstudio.com/docs/setup/mac#_launch-vs-code-from-the-command-line).
-- **The window doesn't connect.** Keep Runisle running and [attach to the running container](https://code.visualstudio.com/docs/devcontainers/attach-container) in the `colima` context. Open `/workspace/repo`. For screenshots of the connection indicator and terminal, see [Microsoft's Dev Containers tutorial](https://code.visualstudio.com/docs/devcontainers/tutorial).
+- **VS Code says the container no longer exists.** Keep the Runisle session open. In a second Mac terminal, run `docker --context colima ps --format '{{.Names}}'`. If the name is missing, check the original terminal for errors and reopen the workspace after the session ends. If the name is listed, close the failed remote window and [attach to the running container](https://code.visualstudio.com/docs/devcontainers/attach-container) in the `colima` context. Open `/workspace/repo`. For screenshots of the connection indicator and terminal, see [Microsoft's Dev Containers tutorial](https://code.visualstudio.com/docs/devcontainers/tutorial).
