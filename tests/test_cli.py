@@ -151,15 +151,53 @@ fi
         self.assertIn("mkdir /workspace/repo && touch /workspace/.ready", log)
         self.assertIn("bash -i", log)
         self.assertNotIn("codex", log)
+        self.assertNotIn("claude", log)
         self.assertNotIn("privileged", log)
         name = output.split("Reopen: runisle open ")[1].strip()
         self.assertRegex(name, r"^[a-z]+-[a-z]+-[0-9]+$")
         log, _ = self.launch("open", name, "--codex", "--vscode", "--serial", "/dev/example")
         self.assertIn("target=/home/node/.codex", log)
         self.assertIn("codex login", log)
+        self.assertNotIn("target=/home/node/.claude", log)
         self.assertIn(self.vscode_uri(name), log)
         self.assertIn(f"session.py launch {name} /dev/example", log)
         self.assertNotIn("mkdir", log)
+
+    def test_claude_sessions_share_only_the_selected_agent_home(self):
+        account = f"{os.getuid()}-{os.getgid()}"
+        home = f"source=claude-sandbox-{account},target=/home/node/.claude"
+        url = "https://example.org/team/project.git"
+        first, _ = self.launch("new", url, "--claude", "--vscode")
+        self.assertEqual((self.state / "url").read_text().strip(), url)
+        self.assertIn(self.vscode_uri("project"), first)
+        second, _ = self.launch("new", "--name", "scratch", "--claude")
+        again, _ = self.launch("open", "project", "--serial", "--claude")
+        self.assertIn("session.py launch project", again)
+        for log, name in ((first, "project"), (second, "scratch"), (again, "project")):
+            self.assertIn(home, log)
+            self.assertIn(f"source=runisle-{os.getuid()}-{name},target=/workspace", log)
+            self.assertIn(f"CLAUDE_CODE_PROJECT_DIR_NAME={name} ", log)
+            self.assertIn("exec -it -w /workspace/repo abc123 claude\n", log)
+            self.assertNotIn("target=/home/node/.codex", log)
+        plain, _ = self.launch("open", "project")
+        self.assertNotIn("target=/home/node/", plain)
+        self.assertIn("bash -i", plain)
+        switched, _ = self.launch("open", "project", "--codex")
+        self.assertIn(f"source=codex-sandbox-{account},target=/home/node/.codex", switched)
+        self.assertNotIn(home, switched)
+
+    def test_choose_only_one_agent_before_starting_docker(self):
+        for args in ("new --claude --codex", "open demo --codex --claude",
+                     "new --claude --claude", "delete demo --claude"):
+            log, _ = self.launch(*args.split(), success=False)
+            self.assertEqual(log, "")
+            self.assertIn("Choose one agent", self.stderr)
+
+    def test_rebuild_reports_both_agent_versions(self):
+        log, _ = self.launch("rebuild")
+        self.assertIn("build --pull --no-cache", log)
+        self.assertIn("codex --version", log)
+        self.assertIn("claude --version", log)
 
     def test_serial_without_path(self):
         log, _ = self.launch("new", "--name", "bench", "--serial")
