@@ -2,22 +2,22 @@
 set -euo pipefail
 
 usage() {
-    echo 'Usage: runisle new [HTTPS_URL] [--name NAME] [--codex] [--vscode] [--serial [DEVICE]]
-       runisle open NAME [--codex] [--vscode] [--serial [DEVICE]]
+    echo 'Usage: runisle new [HTTPS_URL] [--name NAME] [--codex | --claude] [--vscode] [--serial [DEVICE]]
+       runisle open NAME [--codex | --claude] [--vscode] [--serial [DEVICE]]
        runisle list
        runisle serial list
        runisle serial attach NAME [DEVICE]
        runisle serial status NAME
        runisle serial detach NAME
        runisle rebuild
-       runisle remote --help  (Ubuntu VM)
        runisle delete (NAME | --all)
+       runisle --help
 
 Without a URL, new creates an empty workspace. Omit --name to use the
 repository name or an automatically generated name for an empty workspace.
-Sessions start in Bash. Use --codex to launch Codex with its shared home.
-Both modes allow passwordless sudo. Only /workspace and the optional
-Codex home persist after exit.'
+Sessions start in Bash. Use --codex or --claude to launch Codex or Claude Code.
+Each agent shares its own sign-in across workspaces. All sessions allow
+passwordless sudo. Only /workspace and the selected agent home persist.'
 }
 die() { echo "runisle: $*" >&2; exit 1; }
 root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
@@ -28,7 +28,6 @@ serial_python() {
 action=${1:-}
 case "$action" in
     -h|--help) usage; exit 0 ;;
-    remote) shift; exec python3 "$root/remote.py" "$@" ;;
     serial)
         shift
         case ${1:-} in list|attach|detach|status) ;; *) usage >&2; exit 2 ;; esac
@@ -37,7 +36,7 @@ case "$action" in
     new|open|list|delete|rebuild) shift ;;
     *) usage >&2; exit 2 ;;
 esac
-url= name= serial= use_serial=0 vscode=0 codex=0 all=0
+url= name= serial= use_serial=0 vscode=0 agent= all=0
 if [[ $action == rebuild || $action == list ]]; then
     (( $# == 0 )) || die "Usage: runisle $action"
 elif [[ $action == new ]]; then
@@ -62,7 +61,9 @@ while (( $# )); do
             [[ $action != delete && $use_serial == 0 ]] || die 'Use --serial once with new or open.'
             use_serial=1
             if [[ -n ${2:-} && $2 != -* ]]; then serial=$2; shift; fi ;;
-        --codex) [[ $action != delete ]] || die 'Use --codex with new or open.'; codex=1 ;;
+        --codex|--claude)
+            [[ $action != delete && -z $agent ]] || die 'Choose one agent with new or open: --codex or --claude.'
+            agent=${1#--} ;;
         --vscode) [[ $action != delete ]] || die 'Use --vscode with new or open.'; vscode=1 ;;
         *) die 'Unexpected argument. See runisle --help.' ;;
     esac
@@ -131,7 +132,7 @@ build_image() {
 }
 if [[ $action == rebuild ]]; then
     build_image --pull --no-cache
-    exec "${docker[@]}" run --rm "$image" codex --version
+    exec "${docker[@]}" run --rm "$image" bash -ec 'codex --version && claude --version'
 fi
 
 container_id= rollback=
@@ -193,16 +194,24 @@ if [[ $action == new ]]; then
     [[ $actual == "$creation" ]] || die "Workspace '$name' is taken. Choose a different --name."
     rollback=$volume
 fi
-mounts=(--mount "type=volume,source=$volume,target=/workspace")
-if (( codex )); then
-    mounts+=(--mount "type=volume,source=codex-sandbox-$uid-$gid,target=/home/node/.codex")
-fi
+container_options=(--mount "type=volume,source=$volume,target=/workspace")
+session=(bash -i)
+case $agent in
+    codex)
+        container_options+=(--mount "type=volume,source=codex-sandbox-$uid-$gid,target=/home/node/.codex")
+        session=(bash -ec 'if ! codex login status; then codex login --device-auth; fi; exec codex --sandbox danger-full-access --ask-for-approval on-request') ;;
+    claude)
+        # Every project runs at /workspace/repo. Keep transcripts and memory grouped by workspace.
+        container_options+=(--mount "type=volume,source=claude-sandbox-$uid-$gid,target=/home/node/.claude"
+                            -e "CLAUDE_CODE_PROJECT_DIR_NAME=$name" -e DISABLE_AUTOUPDATER=1)
+        session=(claude) ;;
+esac
 launch=("${docker[@]}" run -d -e "RUNISLE_WORKSPACE=$name")
 if (( use_serial )); then
     launch=("$python" "$root/serial-gateway/session.py" launch "$name" "$serial")
 fi
 container_id=$("${launch[@]}" --rm --init --name "$volume" \
-    --label "$owner" --label "$workspace_label=$volume" "${mounts[@]}" \
+    --label "$owner" --label "$workspace_label=$volume" "${container_options[@]}" \
     "$image" sleep infinity)
 if [[ $action == new ]]; then
     if [[ -n $url ]]; then
@@ -247,9 +256,5 @@ open_vscode() {
 
 if (( vscode )) && ! open_vscode; then
     printf 'In VS Code, attach to %s in the Colima context and open /workspace/repo.\n' "$volume" >&2
-fi
-session=(bash -i)
-if (( codex )); then
-    session=(bash -ec 'if ! codex login status; then codex login --device-auth; fi; exec codex --sandbox danger-full-access --ask-for-approval on-request')
 fi
 "${docker[@]}" exec -it -w /workspace/repo "$container_id" "${session[@]}"

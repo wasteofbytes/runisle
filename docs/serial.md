@@ -1,6 +1,6 @@
 # Connect a USB serial device
 
-[Quick start](../README.md#quick-start) · [Guides and commands](README.md)
+[Quick start](../README.md#quick-start) · [CLI reference](cli.md)
 
 Read a device log, use a serial console or program a compatible board from a Linux workspace. You'll need **Python 3.10 or later on your Mac**. Runisle reuses compatible pySerial and esptool packages or installs them in a private environment under `~/.local/share/runisle`.
 
@@ -20,7 +20,7 @@ Check the USB ID and serial number. Both ESP32 sockets can appear as `cu.usbmode
 
 ## Read the serial console
 
-Inside the workspace, use `runisle-serial` in Bash, Codex or a VS Code terminal. The first two commands show the connection and URL without opening the board. **Opening a serial client can reset the board.**
+Inside the workspace, use `runisle-serial` from a shell or ask your coding agent to run it. The first two commands show the connection and URL without opening the board. **Opening a serial client can reset the board.**
 
 ```sh
 runisle-serial status

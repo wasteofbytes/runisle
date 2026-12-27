@@ -7,13 +7,11 @@
 
 <p align="center">
   <a href="#quick-start"><img alt="macOS" src="docs/assets/macos.svg"></a>
-  <a href="docs/workspaces.md#what-stays-and-what-disappears"><img alt="Docker and Colima" src="docs/assets/runtime.svg"></a>
+  <a href="docs/cli.md#what-persists"><img alt="Docker and Colima" src="docs/assets/runtime.svg"></a>
   <a href="LICENSE"><img alt="MIT license" src="docs/assets/license.svg"></a>
 </p>
 
-Run `runisle new` to open an empty workspace with Bash, Git, Python, Node.js and passwordless `sudo`. No repository or AI account required.
-
-Try a new toolchain without installing it on macOS. Each session starts in a fresh Linux container. Files and dependencies under `/workspace` persist. System packages you install disappear on exit.
+Try Linux tools without installing them on macOS. `runisle new` opens Bash in an empty workspace with Git, Python, Node.js and passwordless `sudo`. No repository, editor or AI account required.
 
 ## Quick start
 
@@ -24,53 +22,50 @@ brew install docker colima
 curl -fsSL https://raw.githubusercontent.com/wasteofbytes/runisle/main/install.sh | /bin/bash
 ```
 
-Open a new Bash or zsh terminal on your Mac. Here we'll name the workspace `playground` so it's easy to reopen.
+Open a new Bash or zsh terminal on your Mac and start a sandbox.
 
 ```sh
-runisle new --name playground
+runisle new
 ```
 
-Runisle starts Colima if needed and opens Bash in `/workspace/repo`. The first build can take a few minutes.
+Runisle starts Colima if needed and opens a shell in `/workspace/repo`. The first build can take a few minutes.
 
-Type `exit` to return to your Mac. Reopen the workspace with `runisle open playground` or add `--vscode` as shown below.
+Type `exit` to leave. Use the `runisle open` command printed at startup to return to a fresh container. Files under `/workspace` persist. System packages you install disappear on exit.
 
-## Use VS Code on your Mac
+## Prefer to work in VS Code?
 
-Install [VS Code and the Dev Containers extension](docs/vscode.md). With the previous session closed, run this on your Mac.
+Edit sandbox files in VS Code on your Mac with your usual theme and shortcuts. The integrated terminal, builds and tests run in Linux.
+
+Install [Dev Containers](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers) in [VS Code](https://code.visualstudio.com/), then add `--vscode` to `new` or `open`.
 
 ```sh
-runisle open playground --vscode
+runisle new --vscode
 ```
 
-Keep the Mac terminal open. VS Code runs on your Mac with your usual theme and shortcuts. You edit files directly in the sandbox. Run `uname -s` in the integrated terminal and you'll see `Linux`.
+Leave the Mac terminal open. In VS Code's integrated terminal, run `uname -s` to see `Linux`.
 
-## Clone, commit and sync with Git
+## Already have a project in Git?
 
-Run `git init` inside an empty sandbox, or start a new one from an HTTPS Git URL in a Mac terminal.
+Pass an HTTPS URL to clone the repository directly into the sandbox. You'll land in the project directory, ready to work.
 
 ```sh
 runisle new https://github.com/wasteofbytes/runisle.git --name demo
 ```
 
-Create branches, commit, pull and [push to your remote](docs/workspaces.md#private-repositories-and-pushing-changes) from Bash or VS Code's Source Control view. Your Git history and uncommitted edits stay in the workspace.
+Create branches, commit, pull and [push changes](docs/cli.md#git-access) from Bash or VS Code. Reopen the project with `runisle open demo` to pick up where you left off, including uncommitted edits.
 
-## Work with AI coding agents
+## Want a coding agent in your sandbox?
 
-**Codex is built in.** Start with `runisle new --codex` or exit the `demo` session and reopen it with Codex and VS Code together.
+Choose **Codex** or **Claude Code**. Sign in the first time you use each agent. Runisle reuses that agent's sign-in across workspaces and starts a fresh session each time.
 
-```sh
-runisle open demo --codex --vscode
-```
+| Agent | Start from scratch | Reopen `demo` after exiting |
+| --- | --- | --- |
+| Codex | `runisle new --codex` | `runisle open demo --codex` |
+| Claude Code | `runisle new --claude` | `runisle open demo --claude` |
 
-Sign in on first use. Each `--codex` launch starts a new session inside the container and reuses your saved sign-in across workspaces.
+Add `--vscode` to review the agent's edits in Source Control. Only use agents with projects you trust. Code in the sandbox can access the [selected agent's credentials](docs/cli.md#agent-sessions).
 
-Give Codex a task in the original terminal and review the diff in VS Code. Run `codex` in an integrated terminal for another session on the same files, or [use separate workspaces](docs/workspaces.md#compare-two-approaches) for independent changes.
-
-[Codex has full access inside the container](docs/workspaces.md#use-codex-in-a-workspace), including available credentials.
-
-**Claude Code** support is coming soon.
-
-[Guides and commands](docs/README.md) · [What persists](docs/workspaces.md#what-stays-and-what-disappears) · [Troubleshooting](docs/troubleshooting.md)
+[CLI reference](docs/cli.md) · [USB serial devices](docs/serial.md)
 
 ## Contributing
 
