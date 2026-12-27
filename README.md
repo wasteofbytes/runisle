@@ -1,8 +1,19 @@
-# Runisle
+<h1 align="center">
+  <img src="docs/assets/runisle.png" width="104" alt=""><br>
+  Runisle
+</h1>
 
-**A fresh Linux container on your Mac, with your project right where you left it.**
+<p align="center"><strong>Clone once. Start each session in a fresh Linux container.</strong></p>
 
-Need a compiler for one build? Install it inside Runisle. When you exit, Runisle discards the system packages you added and keeps everything under `/workspace`, including uncommitted changes and build output.
+<p align="center">
+  <a href="#quick-start"><img alt="macOS" src="docs/assets/macos.svg"></a>
+  <a href="docs/workspaces.md#what-stays-and-what-disappears"><img alt="Docker and Colima" src="docs/assets/runtime.svg"></a>
+  <a href="LICENSE"><img alt="MIT license" src="docs/assets/license.svg"></a>
+</p>
+
+Give a Git repository its own Linux workspace on your Mac. Let **Codex** edit the clone while you review the diff in **VS Code**. Your original checkout stays untouched.
+
+Your branches, uncommitted changes and dependencies under `/workspace` survive each session. System packages you install disappear when you exit.
 
 ## Quick start
 
@@ -13,34 +24,44 @@ brew install docker colima
 curl -fsSL https://raw.githubusercontent.com/wasteofbytes/runisle/main/install.sh | /bin/bash
 ```
 
-Open a **new Bash or zsh terminal** on your Mac and create a workspace.
+### Clone a Git repository
+
+Open a new Bash or zsh terminal on your Mac. Try Runisle's own repository or use [your project's HTTPS URL](docs/workspaces.md#start-with-a-git-repository).
 
 ```sh
-runisle new --name playground
+runisle new https://github.com/wasteofbytes/runisle.git --name playground
 ```
 
 Runisle starts Colima if needed and opens Bash in `/workspace/repo`. The first build can take a few minutes.
 
-In **Linux**, save the container's hostname in a file, then exit.
+In Linux, create a branch, stage a file and exit without committing.
 
 ```sh
-echo "Written in $HOSTNAME" > note.txt
+git switch -c try-it
+echo "How do I run the tests in this repo?" > note.txt
+git add note.txt
 exit
 ```
 
-Back on your **Mac**, reopen the workspace.
+### Reopen in Bash, Codex or VS Code
 
-```sh
-runisle open playground
-```
+Back on your Mac, choose one command. Each opens a fresh container with your `try-it` branch and staged file intact.
 
-In **Linux**, compare the two hostnames.
+VS Code needs the [Dev Containers extension](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers). Codex has [full access inside the container](docs/workspaces.md#use-codex-in-a-workspace), including workspace files and credentials.
 
-```sh
-cat note.txt
-echo "Read in $HOSTNAME"
-```
+| Command | What to try |
+| --- | --- |
+| `runisle open playground` | Run `git diff --staged` in Bash to see your question. |
+| `runisle open playground --codex` | Sign in and ask Codex to read the source and add an answer to `note.txt`. |
+| `runisle open playground --vscode` | Review the staged file in [VS Code](docs/vscode.md) under **Source Control**. |
+| `runisle open playground --codex --vscode` | Keep Codex running in your terminal and review its edits in VS Code. |
 
-The hostnames differ. You're in a fresh container, and `note.txt` is still there.
+[Private repositories](docs/workspaces.md#private-repositories-and-pushing-changes) · [Guides and commands](docs/README.md) · [Troubleshooting](docs/troubleshooting.md)
 
-[Start from a Git repository](docs/workspaces.md#start-with-a-git-repository) · [Guides and commands](docs/README.md) · [Troubleshooting](docs/troubleshooting.md) · [MIT license](LICENSE)
+## Contributing
+
+[Open an issue](https://github.com/wasteofbytes/runisle/issues) to report a bug or suggest a workflow. Pull requests are welcome. Describe what changed and how you tested it.
+
+## License
+
+[MIT License](LICENSE) © 2026 wasteofbytes
