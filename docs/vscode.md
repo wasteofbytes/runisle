@@ -19,7 +19,7 @@ For a different workspace, replace `playground` with its [name](README.md#find-a
 
 ## Check your connection
 
-Open `note.txt` from the quick start in Explorer, add a line and save. If you started a new workspace, create the file first. Choose **Terminal → New Terminal** in the attached window and run these commands.
+In Explorer, create `note.txt` in the project root, add a line and save it. Choose **Terminal → New Terminal** in the attached window and run these commands.
 
 ```sh
 pwd
