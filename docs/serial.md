@@ -1,6 +1,6 @@
 # Connect a USB serial device
 
-[Quick start](../README.md#quick-start) · [Guides and commands](README.md)
+[Back to Runisle](../README.md#quick-start)
 
 Read a device log, use a serial console or program a compatible board from a Linux workspace. You'll need **Python 3.10 or later on your Mac**. Runisle reuses compatible pySerial and esptool packages or installs them in a private environment under `~/.local/share/runisle`.
 
@@ -9,7 +9,7 @@ Read a device log, use a serial console or program a compatible board from a Lin
 Plug the board into your Mac. In a Mac terminal, create a workspace with serial support.
 
 ```sh
-runisle new --name bench --serial
+runisle new bench --serial
 ```
 
 For an existing workspace, use `runisle open bench --serial`. If it's already running, [attach the device from another terminal](#manage-a-running-connection).
@@ -20,7 +20,7 @@ Check the USB ID and serial number. Both ESP32 sockets can appear as `cu.usbmode
 
 ## Read the serial console
 
-Inside the workspace, use `runisle-serial` in Bash, Codex or a VS Code terminal. The first two commands show the connection and URL without opening the board. **Opening a serial client can reset the board.**
+Inside the workspace, run `runisle-serial` in Bash or a VS Code terminal. Codex and Claude Code can use the same commands. The first two show the connection and URL without opening the board. **Opening a serial client can reset the board.**
 
 ```sh
 runisle-serial status
@@ -60,10 +60,10 @@ Each connected workspace has one loopback RFC 2217 gateway and accepts one clien
 
 - **Replugging a device.** The monitor waits for a matching device. Runisle can follow a changed path when the vendor ID, product ID and USB serial number uniquely identify the board. If Runisle detects an unplug without a unique identity, attach again explicitly.
 - **Switching devices.** Run `runisle serial attach bench` on your Mac to select a different board or socket. Switching ends the old monitor. Runisle never restarts uploads or replays commands. Check board state before retrying an interrupted flash.
-- **Using the current port.** When connected at startup, Runisle sets `RUNISLE_SERIAL_URL`, `ESPTOOL_PORT` and `PLATFORMIO_UPLOAD_PORT`. Attaching later can't change an existing shell's environment. Use `runisle-serial exec` or `--port "$(runisle-serial url)"` for the current endpoint.
+- **Using the current port.** When connected at startup, Runisle sets `RUNISLE_SERIAL_URL`, `ESPTOOL_PORT` and `PLATFORMIO_UPLOAD_PORT` in Bash. In VS Code or after switching devices, use `runisle-serial exec` or `--port "$(runisle-serial url)"` for the current endpoint.
 
 ## Troubleshooting
 
-- **Missing helper.** The workspace image includes `runisle-serial`. Exit older sessions and reopen them with the updated Runisle version.
+- **Missing helper.** On your Mac, run `runisle update`, then create a new sandbox with `runisle new --serial`. Updates leave existing containers unchanged.
 - **Unreachable gateway.** Check Colima connectivity to `host.docker.internal`. Run `runisle serial status bench` on your Mac. A busy port or permission error may only appear after a connection attempt.
 - **No ESP32 response or only zero bytes.** Seeing the adapter alone doesn't confirm communication with the chip. Check the socket, cable and power, and close other clients. Hold BOOT, tap RESET and release BOOT before retrying.

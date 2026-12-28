@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="77" height="24" role="img" aria-label="macOS">
-  <rect width="77" height="24" rx="6" fill="#192d53"/>
-  <g fill="none" stroke="#61ecd7" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-    <rect x="9" y="6" width="14" height="10" rx="1.5"/>
-    <path d="M7.5 18.5h17"/>
-  </g>
-  <text x="30" y="16" textLength="39" lengthAdjust="spacingAndGlyphs" fill="#fff" font-family="Verdana, sans-serif" font-size="11.5" font-weight="bold">macOS</text>
-</svg>

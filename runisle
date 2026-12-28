@@ -2,254 +2,176 @@
 set -euo pipefail
 
 usage() {
-    echo 'Usage: runisle new [HTTPS_URL] [--name NAME] [--codex] [--vscode] [--serial [DEVICE]]
-       runisle open NAME [--codex] [--vscode] [--serial [DEVICE]]
+    echo 'Usage: runisle new [NAME] [--vscode] [--serial [DEVICE]]
+       runisle open NAME [--vscode] [--serial [DEVICE]]
        runisle list
+       runisle delete (NAME | --all)
+       runisle update
        runisle serial list
        runisle serial attach NAME [DEVICE]
        runisle serial status NAME
        runisle serial detach NAME
-       runisle rebuild
-       runisle remote --help  (Ubuntu VM)
-       runisle delete (NAME | --all)
 
-Without a URL, new creates an empty workspace. Omit --name to use the
-repository name or an automatically generated name for an empty workspace.
-Sessions start in Bash. Use --codex to launch Codex with its shared home.
-Both modes allow passwordless sudo. Only /workspace and the optional
-Codex home persist after exit.'
+Omit NAME with new to generate one. Each workspace opens Bash in /workspace.
+Exit to stop the container. Reopen it to resume with your files and programs.
+Use --vscode to attach VS Code and --serial to connect a USB device.
+
+Git, Node.js, codex and claude are installed. Every workspace has access
+to both agents’ shared credentials. Deleting a container erases its files.
+
+runisle update refreshes the CLI and builds the image for new workspaces.'
 }
 die() { echo "runisle: $*" >&2; exit 1; }
-root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+script=$0
+if [[ -L $script ]]; then script=$(readlink "$script"); fi
+root=$(CDPATH= cd -- "$(dirname -- "$script")" && pwd -P)
 serial_python() {
     command -v python3 >/dev/null || die 'Install Python 3.10 or later for serial support.'
     python3 "$root/serial-gateway/python_env.py"
 }
+
 action=${1:-}
 case "$action" in
     -h|--help) usage; exit 0 ;;
-    remote) shift; exec python3 "$root/remote.py" "$@" ;;
+    update)
+        [[ $# == 1 ]] || die 'Usage: runisle update'
+        exec /bin/bash "$root/install.sh" update ;;
     serial)
         shift
         case ${1:-} in list|attach|detach|status) ;; *) usage >&2; exit 2 ;; esac
         python=$(serial_python)
         exec "$python" "$root/serial-gateway/session.py" "$@" ;;
-    new|open|list|delete|rebuild) shift ;;
+    new|open|list|delete) shift ;;
     *) usage >&2; exit 2 ;;
 esac
-url= name= serial= use_serial=0 vscode=0 codex=0 all=0
-if [[ $action == rebuild || $action == list ]]; then
-    (( $# == 0 )) || die "Usage: runisle $action"
-elif [[ $action == new ]]; then
-    if (( $# )) && [[ $1 != -* ]]; then
-        [[ $1 == https://* ]] || die 'Supply an HTTPS Git URL.'
-        url=$1
-        [[ ${url#https://} == */?* ]] || die 'Include a repository path in the Git URL.'
-        shift
-    fi
-elif [[ $action == delete && ${1:-} == --all ]]; then
-    all=1
-    shift
-else
-    [[ -n ${1:-} && $1 != -* ]] || die "Supply a workspace name after '$action'. See runisle --help."
-    name=$1
-    shift
-fi
-while (( $# )); do
-    case "$1" in
-        --name) [[ $action == new && -n ${2:-} && -z $name ]] || die 'Use --name NAME once with new.'; name=$2; shift ;;
-        --serial)
-            [[ $action != delete && $use_serial == 0 ]] || die 'Use --serial once with new or open.'
-            use_serial=1
-            if [[ -n ${2:-} && $2 != -* ]]; then serial=$2; shift; fi ;;
-        --codex) [[ $action != delete ]] || die 'Use --codex with new or open.'; codex=1 ;;
-        --vscode) [[ $action != delete ]] || die 'Use --vscode with new or open.'; vscode=1 ;;
-        *) die 'Unexpected argument. See runisle --help.' ;;
-    esac
-    shift
-done
-generate=0
-if [[ $action == new && -z $name && -z $url ]]; then
-    generate=1
-elif [[ $action == new && -z $name ]]; then
-    path=${url#https://}
-    path=${path#*/}
-    path=${path%%[?#]*}
-    path=${path%/}
-    name=${path##*/}
-    name=${name%.git}
-    name=$(printf '%s' "$name" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C sed -E 's/[^a-z0-9-]+/-/g; s/^-+//; s/-+$//')
-fi
-if [[ $action != rebuild && $action != list ]] && (( ! all && ! generate )); then
+
+name= device= use_serial=0 vscode=0
+case "$action" in
+    list) [[ $# == 0 ]] || die 'Usage: runisle list' ;;
+    delete) [[ $# == 1 ]] || die 'Usage: runisle delete (NAME | --all)'; name=$1 ;;
+    new|open)
+        if (( $# )) && [[ $1 != -* ]]; then name=$1; shift; fi
+        while (( $# )); do
+            case "$1" in
+                --vscode) vscode=1 ;;
+                --serial)
+                    (( ! use_serial )) || die 'Use --serial only once.'
+                    use_serial=1
+                    if [[ -n ${2:-} && $2 != -* ]]; then device=$2; shift; fi ;;
+                *) die 'Unexpected argument. See runisle --help.' ;;
+            esac
+            shift
+        done ;;
+esac
+if [[ $action == new && -z $name ]]; then
+    name="isle-$RANDOM-$RANDOM"
+elif [[ $action != list && ! ( $action == delete && $name == --all ) ]]; then
     [[ $name =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || die 'Supply a name using lowercase letters, digits, and internal hyphens.'
 fi
-[[ $action == rebuild || $action == list || ( -t 0 && -t 1 ) ]] || die 'Run from an interactive terminal.'
-command -v docker >/dev/null || die 'Install the Docker CLI.'
+[[ $action == list || ( -t 0 && -t 1 ) ]] || die 'Run from an interactive terminal.'
 if (( use_serial )); then python=$(serial_python); fi
+
+command -v docker >/dev/null || die 'Install the Docker CLI.'
 docker=(docker --context colima)
 if ! "${docker[@]}" info >/dev/null 2>&1; then
     colima start --profile default --runtime docker --activate=false >&2
 fi
 uid=$(id -u)
-gid=$(id -g)
+container="runisle-$uid-$name"
 owner="io.runisle.owner=$uid"
-workspace_label=io.runisle.workspace
-prefix="runisle-$uid"
-image="local/runisle:$uid-$gid"
-
-managed_volumes() {
-    "${docker[@]}" volume ls -q --filter "label=$owner" --filter "label=$workspace_label"
+label=io.runisle.workspace
+workspaces() {
+    "${docker[@]}" ps -a --no-trunc --filter "label=$owner" --filter "label=$label" \
+        --format '{{.ID}} {{.Names}} {{.State}}' "$@"
 }
-if [[ $action == list ]]; then
-    volumes=$(managed_volumes | LC_ALL=C sort)
-    if [[ -z $volumes ]]; then
-        echo 'No workspaces found.'
-        exit 0
+
+if [[ $action == list || $action == delete ]]; then
+    if [[ $action == delete && $name != --all ]]; then
+        rows=$(workspaces --filter "name=^/$container$")
+        [[ -n $rows ]] || die "Workspace '$name' does not exist."
+    else
+        rows=$(workspaces)
     fi
-    states=$("${docker[@]}" ps -a --filter "label=$owner" --filter "label=$workspace_label" \
-        --format "{{.Label \"$workspace_label\"}} {{.State}}")
-    # Container rows have two fields. The sorted volume names determine which rows to show.
-    printf '%s\n' "$states" "$volumes" | awk -v prefix="$prefix-" '
-        BEGIN { width = length("NAME") }
-        NF == 2 { state[$1] = $2; next }
-        NF == 1 && index($1, prefix) == 1 {
-            volume[++count] = $1
-            name[count] = substr($1, length(prefix) + 1)
-            if (length(name[count]) > width) width = length(name[count])
-        }
-        END {
-            printf "%-*s  %s\n", width, "NAME", "STATUS"
-            for (i = 1; i <= count; i++)
-                printf "%-*s  %s\n", width, name[i], (volume[i] in state ? state[volume[i]] : "saved")
-        }'
+    [[ -n $rows ]] || { echo 'No workspaces found.'; exit 0; }
+    printf '%-24s %s\n' NAME STATUS
+    while read -r id current state; do
+        case $state in created|exited) state=stopped ;; esac
+        printf '%-24s %s\n' "${current#runisle-$uid-}" "$state"
+    done <<< "$rows"
+    [[ $action == delete ]] || exit 0
+    read -r -p 'Permanently delete the listed containers and ALL their files? [y/N] ' answer
+    [[ $answer == y || $answer == Y ]] || exit 0
+    # Delete only the IDs shown, even if a name is reused during confirmation.
+    while read -r id _; do "${docker[@]}" rm -f "$id" >/dev/null; done <<< "$rows"
     exit 0
 fi
 
-build_image() {
-    "${docker[@]}" build "$@" --tag "$image" --build-arg "HOST_UID=$uid" \
-        --build-arg "HOST_GID=$gid" --file "$root/Dockerfile" "$root/serial-gateway"
-}
-if [[ $action == rebuild ]]; then
-    build_image --pull --no-cache
-    exec "${docker[@]}" run --rm "$image" codex --version
-fi
-
-container_id= rollback=
+# Docker start also succeeds on running containers. Serialize the check and start.
+locks="$HOME/.local/share/runisle/locks"
+mkdir -p "$locks"
+mkdir "$locks/$container" 2>/dev/null || die "Workspace '$name' is busy. Check Docker before removing $locks/$container."
+locked=1
+id=
 finish() {
-    if [[ -n $container_id ]]; then "${docker[@]}" rm -f "$container_id" >/dev/null 2>&1 || true; fi
-    if [[ -n $rollback ]]; then "${docker[@]}" volume rm "$rollback" >/dev/null 2>&1 || true; fi
+    # Release the lock even if Docker went away during startup.
+    set +e
+    if [[ -n $id ]]; then
+        if [[ $action == new && $locked == 1 ]]; then
+            "${docker[@]}" rm -f "$id" >/dev/null
+        else
+            "${docker[@]}" stop "$id" >/dev/null
+        fi
+    fi
+    if (( locked )); then rmdir "$locks/$container"; fi
 }
 trap finish EXIT
+trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-if (( generate )); then
-    adjectives=(calm bright wild misty sunny quiet green blue)
-    nouns=(isle cove reef bay dune cliff lagoon shore)
-    for ((attempt=0; attempt<20; attempt++)); do
-        name="${adjectives[RANDOM % ${#adjectives[@]}]}-${nouns[RANDOM % ${#nouns[@]}]}-$((RANDOM % 900 + 100))"
-        if ! "${docker[@]}" volume inspect "$prefix-$name" >/dev/null 2>&1; then
-            break
-        fi
-    done
-fi
-volume="$prefix-$name"
-if [[ $action == delete ]]; then
-    volumes=$(managed_volumes)
-    if (( ! all )); then
-        [[ $'\n'$volumes$'\n' == *$'\n'"$volume"$'\n'* ]] || die "Workspace '$name' does not exist."
-        volumes=$volume
-    fi
-    [[ -n $volumes ]] || exit 0
-    while IFS= read -r candidate; do printf '  %s\n' "${candidate#"$prefix-"}"; done <<< "$volumes"
-    read -r -p 'Permanently delete these workspaces? [y/N] ' answer
-    [[ $answer == y || $answer == Y ]] || exit 0
-    while IFS= read -r candidate; do
-        ids=$("${docker[@]}" ps -aq --filter "label=$owner" --filter "label=$workspace_label=$candidate")
-        if [[ -n $ids ]]; then
-            while IFS= read -r id; do "${docker[@]}" rm -f "$id" >/dev/null; done <<< "$ids"
-        fi
-        "${docker[@]}" volume rm "$candidate" >/dev/null
-    done <<< "$volumes"
-    exit 0
-fi
-
+record=$(workspaces --filter "name=^/$container$")
 if [[ $action == new ]]; then
-    if "${docker[@]}" volume inspect "$volume" >/dev/null 2>&1; then
-        die "Workspace '$name' is taken. Choose a different --name."
-    fi
+    [[ -z $record ]] || die "Workspace '$name' already exists. Run runisle open $name."
+    id=$("${docker[@]}" create --pull=never --init --name "$container" \
+        --label "$owner" --label "$label=$container" -e "RUNISLE_WORKSPACE=$name" \
+        --mount "type=volume,source=runisle-agents-$uid,target=/agents" \
+        --tmpfs /run/runisle:mode=1777 "local/runisle:base-$uid" sleep infinity) ||
+        die 'Could not create the workspace. If the base image is missing, run runisle update.'
 else
-    volumes=$(managed_volumes)
-    [[ $'\n'$volumes$'\n' == *$'\n'"$volume"$'\n'* ]] || die "Workspace '$name' does not exist."
+    [[ -n $record ]] || die "Workspace '$name' does not exist."
+    case ${record##* } in
+        created|exited) id=${record%% *} ;;
+        *) die "Workspace '$name' is already running or unavailable." ;;
+    esac
 fi
-
-build_image
-if [[ $action == new ]]; then
-    # Docker silently reuses a volume if another launch created it during the build.
-    creation="$$-$RANDOM-$RANDOM"
-    "${docker[@]}" volume create --label "$owner" --label "$workspace_label=$volume" \
-        --label "io.runisle.creation=$creation" "$volume" >/dev/null
-    actual=$("${docker[@]}" volume inspect --format '{{ index .Labels "io.runisle.creation" }}' "$volume")
-    [[ $actual == "$creation" ]] || die "Workspace '$name' is taken. Choose a different --name."
-    rollback=$volume
-fi
-mounts=(--mount "type=volume,source=$volume,target=/workspace")
-if (( codex )); then
-    mounts+=(--mount "type=volume,source=codex-sandbox-$uid-$gid,target=/home/node/.codex")
-fi
-launch=("${docker[@]}" run -d -e "RUNISLE_WORKSPACE=$name")
+"${docker[@]}" start "$id" >/dev/null
+interactive=(exec -it -w /workspace)
 if (( use_serial )); then
-    launch=("$python" "$root/serial-gateway/session.py" launch "$name" "$serial")
-fi
-container_id=$("${launch[@]}" --rm --init --name "$volume" \
-    --label "$owner" --label "$workspace_label=$volume" "${mounts[@]}" \
-    "$image" sleep infinity)
-if [[ $action == new ]]; then
-    if [[ -n $url ]]; then
-        "${docker[@]}" exec -i "$container_id" node --input-type=module -e "$(cat "$root/workspace-clone.mjs")" <<< "$url"
-        unset url
-    else
-        "${docker[@]}" exec "$container_id" bash -ec 'mkdir /workspace/repo && touch /workspace/.ready'
+    port=$("$python" "$root/serial-gateway/session.py" connect "$name" "$device")
+    if [[ -n $port ]]; then
+        interactive+=(-e "RUNISLE_SERIAL_URL=$port" -e "ESPTOOL_PORT=$port" -e "PLATFORMIO_UPLOAD_PORT=$port")
     fi
-    rollback=
-else
-    "${docker[@]}" exec "$container_id" test -f /workspace/.ready || die 'Workspace initialization is incomplete.'
 fi
-printf 'Workspace: %s\n' "$name"
+locked=0
+rmdir "$locks/$container"
+printf 'Workspace: %s\nReopen: runisle open %s\n' "$name" "$name"
 
-printf 'Reopen: runisle open %s\n' "$name"
-
-find_vscode() {
-    local cli
+open_vscode() {
+    local cli hex
+    # Dev Containers expects the Docker inspect name, including its leading slash.
+    hex=$(printf '{"containerName":"/%s","settings":{"context":"colima"}}' "$container" |
+        od -An -v -tx1 | tr -d ' \n')
     for cli in "$(type -P code || true)" \
         "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" \
         "$HOME/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code"; do
         if [[ -f $cli && -x $cli ]]; then
-            printf '%s\n' "$cli"
-            return 0
+            DOCKER_CONTEXT=colima "$cli" --new-window --folder-uri "vscode-remote://attached-container+$hex/workspace"
+            return
         fi
     done
     return 1
 }
-
-open_vscode() {
-    local cli hex
-    if ! cli=$(find_vscode); then
-        echo 'Runisle could not find VS Code. Install it in /Applications or add the code command to PATH.' >&2
-        return 1
-    fi
-    # Dev Containers expects the Docker inspect name, including its leading slash.
-    # An existing VS Code process may not inherit the CLI's DOCKER_CONTEXT.
-    hex=$(printf '{"containerName":"/%s","settings":{"context":"colima"}}' "$volume" |
-        od -An -v -tx1 | tr -d ' \n')
-    DOCKER_CONTEXT=colima "$cli" --new-window --folder-uri "vscode-remote://attached-container+$hex/workspace/repo"
-}
-
 if (( vscode )) && ! open_vscode; then
-    printf 'In VS Code, attach to %s in the Colima context and open /workspace/repo.\n' "$volume" >&2
+    echo "Could not open VS Code. Attach to $container in the Colima context and open /workspace." >&2
 fi
-session=(bash -i)
-if (( codex )); then
-    session=(bash -ec 'if ! codex login status; then codex login --device-auth; fi; exec codex --sandbox danger-full-access --ask-for-approval on-request')
-fi
-"${docker[@]}" exec -it -w /workspace/repo "$container_id" "${session[@]}"
+"${docker[@]}" "${interactive[@]}" "$id" bash -i

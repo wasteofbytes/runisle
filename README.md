@@ -3,65 +3,69 @@
   Runisle
 </h1>
 
-<p align="center"><strong>Clone once. Start each session in a fresh Linux container.</strong></p>
+<p align="center"><strong>A Linux sandbox on your Mac.</strong></p>
 
-<p align="center">
-  <a href="#quick-start"><img alt="macOS" src="docs/assets/macos.svg"></a>
-  <a href="docs/workspaces.md#what-stays-and-what-disappears"><img alt="Docker and Colima" src="docs/assets/runtime.svg"></a>
-  <a href="LICENSE"><img alt="MIT license" src="docs/assets/license.svg"></a>
-</p>
-
-Give a Git repository its own Linux workspace on your Mac. Let **Codex** edit the clone while you review the diff in **VS Code**. Your original checkout stays untouched.
-
-Your branches, uncommitted changes and dependencies under `/workspace` survive each session. System packages you install disappear when you exit.
+Give each project its own Linux environment without cluttering your Mac. Exit the shell and come back tomorrow with your files, tools, and settings intact.
 
 ## Quick start
 
-Install Runisle on **macOS**. Skip the Homebrew line if you already have the [Docker CLI](https://formulae.brew.sh/formula/docker) and [Colima](https://github.com/abiosoft/colima#installation).
+On your Mac, install Git, Docker CLI, Colima, and Runisle. The first image build can take a few minutes.
 
 ```sh
-brew install docker colima
+brew install git docker colima
 curl -fsSL https://raw.githubusercontent.com/wasteofbytes/runisle/main/install.sh | /bin/bash
 ```
 
-### Clone a Git repository
-
-Open a new Bash or zsh terminal on your Mac. Try Runisle's own repository or use [your project's HTTPS URL](docs/workspaces.md#start-with-a-git-repository).
+Open a new terminal and create a sandbox. Omit `playground` to generate a name.
 
 ```sh
-runisle new https://github.com/wasteofbytes/runisle.git --name playground
+runisle new playground
 ```
 
-Runisle starts Colima if needed and opens Bash in `/workspace/repo`. The first build can take a few minutes.
-
-In Linux, create a branch, stage a file and exit without committing.
+You're now in Bash at `/workspace`. Try installing a tool, then exit.
 
 ```sh
-git switch -c try-it
-echo "How do I run the tests in this repo?" > note.txt
-git add note.txt
+sudo apt-get update && sudo apt-get install -y tree
+echo "Hello from Linux" > hello.txt
+tree
 exit
 ```
 
-### Reopen in Bash, Codex or VS Code
+Back on your Mac, reopen the same sandbox.
 
-Back on your Mac, choose one command. Each opens a fresh container with your `try-it` branch and staged file intact.
+```sh
+runisle open playground
+```
 
-VS Code needs the [Dev Containers extension](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers). Codex has [full access inside the container](docs/workspaces.md#use-codex-in-a-workspace), including workspace files and credentials.
+Run `tree` again. It’s still installed, and you’ll see `hello.txt`.
 
-| Command | What to try |
-| --- | --- |
-| `runisle open playground` | Run `git diff --staged` in Bash to see your question. |
-| `runisle open playground --codex` | Sign in and ask Codex to read the source and add an answer to `note.txt`. |
-| `runisle open playground --vscode` | Review the staged file in [VS Code](docs/vscode.md) under **Source Control**. |
-| `runisle open playground --codex --vscode` | Keep Codex running in your terminal and review its edits in VS Code. |
+## Open in VS Code
 
-[Private repositories](docs/workspaces.md#private-repositories-and-pushing-changes) · [Guides and commands](docs/README.md) · [Troubleshooting](docs/troubleshooting.md)
+Install the [Dev Containers extension](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers). Exit the sandbox, then reopen it from your Mac.
 
-## Contributing
+```sh
+runisle open playground --vscode
+```
 
-[Open an issue](https://github.com/wasteofbytes/runisle/issues) to report a bug or suggest a workflow. Pull requests are welcome. Describe what changed and how you tested it.
+Keep that terminal open while you work.
 
-## License
+## Start coding
 
-[MIT License](LICENSE) © 2026 wasteofbytes
+Git, Node.js, Codex, and Claude Code come preinstalled. Clone your project inside Linux.
+
+```sh
+git clone https://github.com/wasteofbytes/runisle.git
+cd runisle
+```
+
+Run `codex` or `claude` to start an agent. Sign in once per agent. **Every sandbox can access both agents’ credentials**, so only run code you trust.
+
+## Updates and storage
+
+Run `runisle update` on your Mac to fetch the latest CLI and build a fresh image for future sandboxes. Existing workspaces stay unchanged.
+
+**Deleting or pruning a container permanently removes its files.** Push or back up your work first.
+
+---
+
+`runisle --help` · [Connect a USB serial device](docs/serial.md) · [MIT License](LICENSE)

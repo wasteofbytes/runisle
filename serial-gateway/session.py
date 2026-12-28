@@ -17,9 +17,9 @@ DOCKER = ["docker", "--context", "colima"]
 STORE = Path.home() / ".local/share/runisle/serial"
 PUBLISH = """
 import os, sys, tempfile
-with tempfile.NamedTemporaryFile(mode='w', dir='/tmp', delete=False) as f:
+with tempfile.NamedTemporaryFile(mode='w', dir='/run/runisle', delete=False) as f:
     f.write(sys.argv[1])
-os.replace(f.name, '/tmp/runisle-serial.json')
+os.replace(f.name, '/run/runisle/serial.json')
 """
 PROBE = """
 const socket = require('net').connect(+process.argv[1], 'host.docker.internal');
@@ -56,18 +56,17 @@ def listen(device):
     return listener, url
 
 
-def manage(container, name, device, listener=None, url=None):
+def manage(container, name, device):
     STORE.mkdir(mode=0o700, parents=True, exist_ok=True)
     marker = STORE / container
     with (STORE / "changes.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if device and not listener:
-            listener, url = listen(device)
         if device:
+            listener, url = listen(device)
             try:
                 docker("exec", container, "test", "-x", "/opt/runisle-serial/bin/runisle-serial")
             except subprocess.CalledProcessError as error:
-                raise ValueError(f"Missing workspace helper. Exit and run runisle open {name} --serial.") from error
+                raise ValueError("Missing serial helper. Run runisle update and create a new workspace.") from error
             try:
                 docker("exec", container, "node", "-e", PROBE, str(listener.getsockname()[1]))
                 listener.settimeout(3)
@@ -97,6 +96,7 @@ def manage(container, name, device, listener=None, url=None):
             publish(container, {"name": name})
             raise
         print(f"Serial: {display(device)}. Run runisle-serial status in the workspace.", file=sys.stderr)
+        return url
 
 
 def worker(container, state, fd):
@@ -144,30 +144,17 @@ def main(action, *args):
     if not args or not re.fullmatch("[a-z0-9]+(?:[a-z0-9-]*[a-z0-9])?", args[0]):
         raise ValueError("Supply a valid workspace name.")
     name = args[0]
-    if action == "launch":
-        device = choose(args[1], name)
-        options = ["-e", f"RUNISLE_WORKSPACE={name}"]
-        if device:
-            listener, url = listen(device)
-            for key in ("RUNISLE_SERIAL_URL", "ESPTOOL_PORT", "PLATFORMIO_UPLOAD_PORT"):
-                options.extend(["-e", f"{key}={url}"])
-        container = docker("run", "-d", *options, *args[2:])
-        try:
-            if device:
-                manage(container, name, device, listener, url)
-            print(container)
-        except BaseException:
-            docker("rm", "-f", container)
-            raise
-    elif action == "status" and len(args) == 1:
+    if action == "status" and len(args) == 1:
         print(docker("exec", running(name), "runisle-serial", "status"))
     elif action == "detach" and len(args) == 1:
         manage(running(name), name, None)
-    elif action == "attach" and len(args) <= 2:
+    elif action in ("attach", "connect") and len(args) <= 2:
         container = running(name)
         device = choose(args[1] if len(args) == 2 else "", name)
         if device:
-            manage(container, name, device)
+            url = manage(container, name, device)
+            if action == "connect":
+                print(url)
     else:
         raise ValueError("See runisle --help for serial commands.")
 

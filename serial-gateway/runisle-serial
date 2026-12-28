@@ -14,18 +14,13 @@ import tty
 
 import serial
 
-STATE = Path("/tmp/runisle-serial.json")
+STATE = Path("/run/runisle/serial.json")
 
 
 def connection():
     try:
         return json.loads(STATE.read_text())
     except FileNotFoundError:
-        # Older launchers supplied only the URL. A detached session has an
-        # explicit state file, so it never falls back to a stale launch URL.
-        url = os.environ.get("RUNISLE_SERIAL_URL")
-        if url:
-            return dict(url=url, connected=True, mode="uart" if "ign_set_control" in url else "native")
         return {}
 
 
