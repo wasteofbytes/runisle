@@ -2,8 +2,8 @@
 set -euo pipefail
 
 usage() {
-    echo 'Usage: runisle new [NAME] [--vscode] [--serial [DEVICE]]
-       runisle open NAME [--vscode] [--serial [DEVICE]]
+    echo 'Usage: runisle new [NAME] [--vscode] [--audio] [--serial [DEVICE]]
+       runisle open NAME [--vscode] [--audio] [--serial [DEVICE]]
        runisle list
        runisle delete (NAME | --all)
        runisle update
@@ -15,6 +15,7 @@ usage() {
 Omit NAME with new to generate one. Each workspace opens Bash in /workspace.
 Exit to stop the container. Reopen it to resume with your files and programs.
 Use --vscode to attach VS Code and --serial to connect a USB device.
+Use --audio to share Mac microphones and speakers for this session.
 
 Git, Node.js, codex and claude are installed. Every workspace has access
 to both agents’ shared credentials. Deleting a container erases its files.
@@ -45,7 +46,7 @@ case "$action" in
     *) usage >&2; exit 2 ;;
 esac
 
-name= device= use_serial=0 vscode=0
+name= device= use_serial=0 use_audio=0 vscode=0
 case "$action" in
     list) [[ $# == 0 ]] || die 'Usage: runisle list' ;;
     delete) [[ $# == 1 ]] || die 'Usage: runisle delete (NAME | --all)'; name=$1 ;;
@@ -54,6 +55,9 @@ case "$action" in
         while (( $# )); do
             case "$1" in
                 --vscode) vscode=1 ;;
+                --audio)
+                    (( ! use_audio )) || die 'Use --audio only once.'
+                    use_audio=1 ;;
                 --serial)
                     (( ! use_serial )) || die 'Use --serial only once.'
                     use_serial=1
@@ -70,6 +74,11 @@ elif [[ $action != list && ! ( $action == delete && $name == --all ) ]]; then
 fi
 [[ $action == list || ( -t 0 && -t 1 ) ]] || die 'Run from an interactive terminal.'
 if (( use_serial )); then python=$(serial_python); fi
+if (( use_audio )); then
+    command -v pulseaudio >/dev/null && command -v pactl >/dev/null ||
+        die 'On your Mac, run brew install pulseaudio for --audio.'
+    audio_setup=$(<"$root/audio-setup.sh")
+fi
 
 command -v docker >/dev/null || die 'Install the Docker CLI.'
 docker=(docker --context colima)
@@ -112,9 +121,17 @@ mkdir -p "$locks"
 mkdir "$locks/$container" 2>/dev/null || die "Workspace '$name' is busy. Check Docker before removing $locks/$container."
 locked=1
 id=
+audio_dir=
 finish() {
     # Release the lock even if Docker went away during startup.
     set +e
+    if [[ -n $audio_dir ]]; then
+        if [[ ! -f $audio_dir/pid ]] || PULSE_RUNTIME_PATH="$audio_dir" pulseaudio --kill; then
+            rm -rf -- "$audio_dir"
+        else
+            echo "runisle: Could not stop audio. Retry with PULSE_RUNTIME_PATH=$audio_dir pulseaudio --kill" >&2
+        fi
+    fi
     if [[ -n $id ]]; then
         if [[ $action == new && $locked == 1 ]]; then
             "${docker[@]}" rm -f "$id" >/dev/null
@@ -145,6 +162,24 @@ else
     esac
 fi
 "${docker[@]}" start "$id" >/dev/null
+if (( use_audio )); then
+    audio_dir=$(mktemp -d /tmp/runisle-audio.XXXXXXXX)
+    audio_port=$((49152 + RANDOM % 16384))
+    # Keep the daemon, its PID file and its authentication cookie private to this session.
+    PULSE_RUNTIME_PATH="$audio_dir" PULSE_STATE_PATH="$audio_dir" \
+        pulseaudio -n --daemonize=yes --use-pid-file=yes --exit-idle-time=-1 \
+        --disallow-module-loading --disallow-exit \
+        -L module-coreaudio-detect -L module-suspend-on-idle \
+        -L "module-native-protocol-unix socket=$audio_dir/native auth-cookie=$audio_dir/cookie" \
+        -L "module-native-protocol-tcp listen=127.0.0.1 port=$audio_port auth-cookie=$audio_dir/cookie" ||
+        die 'Could not start Mac audio. Check PulseAudio and microphone permissions.'
+    # PulseAudio can start even when another process owns the port.
+    PULSE_COOKIE="$audio_dir/cookie" pactl -s "unix:$audio_dir/native" list short modules |
+        grep -w module-native-protocol-tcp >/dev/null ||
+        die 'Could not bind the Mac audio port. Retry with --audio.'
+    "${docker[@]}" exec -i "$id" bash -c "$audio_setup" runisle-audio "$audio_port" < "$audio_dir/cookie"
+    echo 'Audio enabled. Programs in this workspace can record and play sound on your Mac.'
+fi
 interactive=(exec -it -w /workspace)
 if (( use_serial )); then
     port=$("$python" "$root/serial-gateway/session.py" connect "$name" "$device")

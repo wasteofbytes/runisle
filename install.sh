@@ -15,12 +15,13 @@ install_runisle() {
     git clone --depth 1 --branch main https://github.com/wasteofbytes/runisle.git "$stage/source"
     sha=$(git -C "$stage/source" rev-parse HEAD)
     [[ $sha =~ ^[0-9a-f]{40}$ ]] || die 'Invalid Runisle commit.'
-    for file in runisle install.sh Dockerfile serial-gateway/{devices.py,python_env.py,rfc2217.py,session.py,runisle-serial}; do
+    for file in runisle install.sh audio-setup.sh Dockerfile serial-gateway/{devices.py,python_env.py,rfc2217.py,session.py,runisle-serial}; do
         [[ -s $stage/source/$file ]] || die "Missing $file in checkout."
     done
     [[ -x $stage/source/runisle ]] || die 'The downloaded runisle command is not executable.'
     /bin/bash -n "$stage/source/runisle"
     /bin/bash -n "$stage/source/install.sh"
+    /bin/bash -n "$stage/source/audio-setup.sh"
     source="$store/versions/$sha"
     if [[ ! -d $source ]]; then
         mv "$stage/source" "$stage/$sha"
